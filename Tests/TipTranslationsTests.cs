@@ -115,6 +115,42 @@ namespace GridRoadGenerator.Tests
         }
 
         [Fact]
+        public void EveryModLanguageHasTheLayerSpacingTexts()
+        {
+            string[] english = LayerSpacingTranslations.All["en-US"];
+            foreach (string locale in ModLocales)
+            {
+                Assert.True(LayerSpacingTranslations.All.ContainsKey(locale), $"{locale} : textes de l'espacement des anneaux absents");
+                string[] texts = LayerSpacingTranslations.All[locale];
+                Assert.Equal(LayerSpacingTranslations.Keys.Length, texts.Length);
+                Assert.All(texts, text => Assert.False(string.IsNullOrWhiteSpace(text)));
+                if (locale != "en-US")
+                {
+                    for (int i = 2; i < texts.Length; i++) Assert.NotEqual(english[i], texts[i]);
+                }
+            }
+            Assert.Equal(ModLocales.Length, LayerSpacingTranslations.All.Count);
+        }
+
+        [Fact]
+        public void EveryModLanguageHasTheZoneCellsTexts()
+        {
+            string[] english = ZoneCellsTranslations.All["en-US"];
+            foreach (string locale in ModLocales)
+            {
+                Assert.True(ZoneCellsTranslations.All.ContainsKey(locale), $"{locale} : textes des cases de zonage absents");
+                string[] texts = ZoneCellsTranslations.All[locale];
+                Assert.Equal(ZoneCellsTranslations.Keys.Length, texts.Length);
+                Assert.All(texts, text => Assert.False(string.IsNullOrWhiteSpace(text)));
+                if (locale != "en-US")
+                {
+                    for (int i = 3; i < texts.Length; i++) Assert.NotEqual(english[i], texts[i]);
+                }
+            }
+            Assert.Equal(ModLocales.Length, ZoneCellsTranslations.All.Count);
+        }
+
+        [Fact]
         public void EveryModLanguageHasTheRoundaboutTexts()
         {
             string[] english = RoundaboutTranslations.All["en-US"];

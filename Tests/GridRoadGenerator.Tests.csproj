@@ -23,6 +23,11 @@
     <Compile Include="..\Core\NetworkGraph.cs" Link="Core\NetworkGraph.cs" />
     <Compile Include="..\Core\ConcentricGenerator.cs" Link="Core\ConcentricGenerator.cs" />
     <Compile Include="..\Core\FreeAreaPerimeter.cs" Link="Core\FreeAreaPerimeter.cs" />
+    <Compile Include="..\Core\ObstacleDetour.cs" Link="Core\ObstacleDetour.cs" />
+    <Compile Include="..\Core\GridGenerator.Curvature.cs" Link="Core\GridGenerator.Curvature.cs" />
+    <Compile Include="..\Core\GridGenerator.Infill.cs" Link="Core\GridGenerator.Infill.cs" />
+    <Compile Include="..\Localization\CurvatureTranslations.cs" Link="Localization\CurvatureTranslations.cs" />
+    <Compile Include="..\Localization\InfillTranslations.cs" Link="Localization\InfillTranslations.cs" />
     <Compile Include="..\Core\BrushMask.cs" Link="Core\BrushMask.cs" />
     <Compile Include="..\Localization\TipTranslations*.cs" Link="Localization\%(Filename)%(Extension)" />
     <Compile Include="..\Localization\TreeTranslations.cs" Link="Localization\TreeTranslations.cs" />
@@ -31,6 +36,8 @@
     <Compile Include="..\Localization\FreeAreaTranslations.cs" Link="Localization\FreeAreaTranslations.cs" />
     <Compile Include="..\Localization\RoundaboutTranslations.cs" Link="Localization\RoundaboutTranslations.cs" />
     <Compile Include="..\Localization\ToolsTranslations.cs" Link="Localization\ToolsTranslations.cs" />
+    <Compile Include="..\Localization\ZoneCellsTranslations.cs" Link="Localization\ZoneCellsTranslations.cs" />
+    <Compile Include="..\Localization\LayerSpacingTranslations.cs" Link="Localization\LayerSpacingTranslations.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -362,6 +362,58 @@ namespace GridRoadGenerator.Settings
         [SettingsUIHidden]
         public string ZoningPrefabName { get; set; }
 
+        /// <summary>
+        /// Taille des quarteirões en cases de zonage (8 m) plutôt qu'en mètres (Grelha à espacement fixe,
+        /// Super-quarteirão) — retour utilisateur : zones sans trous entre les quarteirões.
+        /// </summary>
+        [SettingsUIHidden]
+        public bool SizeInZoneCells { get; set; }
+
+        /// <summary>Grelha : cases de zonage de chaque côté du quarteirão (de la route au milieu), 1 à 6.</summary>
+        [SettingsUIHidden]
+        public int GridBlockCells { get; set; }
+
+        /// <summary>Super-quarteirão : largeur d'une zone en cases de zonage, entre deux rues.</summary>
+        [SettingsUIHidden]
+        public int SuperblockZoneCells { get; set; }
+
+        /// <summary>Grelha : courbure des rues, 0–100 % (voir GridParameters.GridCurvature).</summary>
+        [SettingsUIHidden]
+        public int GridCurvature { get; set; }
+
+        /// <summary>Grelha : forme de la courbure (0 = arc, 1 = S).</summary>
+        [SettingsUIHidden]
+        public int GridCurveStyle { get; set; }
+
+        /// <summary>Estrutura + enchimento : motif posé dans chaque quarteirão (0 = aucun, 1 Grelha, 2 Árvore, 3 Orgânico).</summary>
+        [SettingsUIHidden]
+        public int InfillPattern { get; set; }
+
+        public const int GridBlockCellsMin = 1, GridBlockCellsMax = 6, GridBlockCellsDefault = 4;
+        public const int SuperblockZoneCellsMin = 12, SuperblockZoneCellsMax = 50, SuperblockZoneCellsDefault = 17;
+        /// <summary>Concêntrico / Radial : anneaux réglés par leur espacement (m) plutôt que par leur nombre.</summary>
+        [SettingsUIHidden]
+        public bool LayersBySpacing { get; set; }
+        [SettingsUIHidden]
+        public float ConcentricLayerSpacing { get; set; }
+        [SettingsUIHidden]
+        public float RadialLayerSpacing { get; set; }
+        public const float LayerSpacingMin = 40f, LayerSpacingMax = 300f, LayerSpacingDefault = 90f;
+        /// <summary>Nombres d'anneaux déduits de l'espacement pour la sélection actuelle, renseignés par l'outil (-1 : aucun).</summary>
+        [SettingsUIHidden]
+        public int ConcentricLayersFromSpacing { get; set; } = -1;
+        [SettingsUIHidden]
+        public int RadialLayersFromSpacing { get; set; } = -1;
+
+        /// <summary>Taille (m) d'une case de zonage du jeu.</summary>
+        public const float ZoneCellSize = 8f;
+
+        /// <summary>Largeurs (m) des routes qui bordent les quarteirões, renseignées par l'outil (non sauvegardées).</summary>
+        [SettingsUIHidden]
+        public float ZoneRoadWidth { get; set; }
+        [SettingsUIHidden]
+        public float ZoneSecondaryRoadWidth { get; set; }
+
         /// <summary>Grelha/Loop : un axe suit les courbes de niveau dominantes (voir GridParameters.AlignToTerrain).</summary>
         [SettingsUIHidden]
         public bool AlignToTerrain { get; set; }
@@ -369,6 +421,10 @@ namespace GridRoadGenerator.Settings
         /// <summary>Liaisons piétonnes du bout des impasses (Árvore, Orgânico, Grelha avec impasses).</summary>
         [SettingsUIHidden]
         public bool PedestrianLinks { get; set; }
+
+        /// <summary>Rayon extérieur (m) du cercle de retournement choisi, mesuré par l'outil (non sauvegardé).</summary>
+        [SettingsUIHidden]
+        public float CulDeSacCapRadius { get; set; }
 
         /// <summary>Motif "Misto" (famille de la Grelha) : voir GridParameters.MixedMode.</summary>
         [SettingsUIHidden]
@@ -498,6 +554,15 @@ namespace GridRoadGenerator.Settings
             RoundaboutRoadPrefabName = string.Empty;
             ZoningPrefabName = string.Empty;
             AlignToTerrain = false;
+            SizeInZoneCells = false;
+            LayersBySpacing = false;
+            ConcentricLayerSpacing = LayerSpacingDefault;
+            RadialLayerSpacing = LayerSpacingDefault;
+            GridBlockCells = GridBlockCellsDefault;
+            SuperblockZoneCells = SuperblockZoneCellsDefault;
+            GridCurvature = 0;
+            GridCurveStyle = 1;
+            InfillPattern = 0;
             PedestrianLinks = false;
             MixedMode = false;
             MixedCoreRadius = GridRoadGenerator.Core.GridGenerator.MixedCoreRadiusDefault;
@@ -562,13 +627,53 @@ namespace GridRoadGenerator.Settings
             // Melhoramentos : laissés à leur valeur par défaut (tous désactivés, voir SetDefaults).
         }
 
-        public GridParameters ToGridParameters() => new GridParameters
+        public GridParameters ToGridParameters()
+        {
+            GridParameters parameters = ToGridParametersRaw();
+            if (LayersBySpacing && ConcentricLayersFromSpacing >= 1) parameters.ConcentricLayers = ConcentricLayersFromSpacing;
+            if (LayersBySpacing && RadialLayersFromSpacing >= 0) parameters.RadialLayers = RadialLayersFromSpacing;
+            if (SizeInZoneCells)
+            {
+                // Quarteirão = largeur de la route + cases de zonage des deux côtés (Grelha), ou une zone
+                // de N cases entre deux rues (Super-quarteirão, rues piétonnes = réseau secondaire).
+                float road = ZoneRoadWidth > 0f ? ZoneRoadWidth : 16f;
+                float secondary = ZoneSecondaryRoadWidth > 0f ? ZoneSecondaryRoadWidth : road;
+                int depth = GridBlockCells > 0 ? math.clamp(GridBlockCells, GridBlockCellsMin, GridBlockCellsMax) : GridBlockCellsDefault;
+                int zoneCells = SuperblockZoneCells > 0 ? math.clamp(SuperblockZoneCells, SuperblockZoneCellsMin, SuperblockZoneCellsMax) : SuperblockZoneCellsDefault;
+                if (!LoopMode && Mode == SpacingMode.FixedSpacing)
+                {
+                    parameters.SpacingMeters = GridSpacingForCells(depth);
+                    parameters.ExactSpacing = true;
+                }
+                else if (LoopMode && SuperblockMode)
+                {
+                    parameters.SuperblockZoneMeters = SuperblockZoneForCells(zoneCells);
+                    parameters.ExactSpacing = true;
+                }
+            }
+            return parameters;
+        }
+
+        /// <summary>Espacement de la grille (m) pour une profondeur de quarteirão en cases (route + cases des deux côtés).</summary>
+        public float GridSpacingForCells(int cells) => (ZoneRoadWidth > 0f ? ZoneRoadWidth : 16f) + 2f * cells * ZoneCellSize;
+
+        /// <summary>Largeur de zone du Super-quarteirão (m) pour N cases entre deux rues.</summary>
+        public float SuperblockZoneForCells(int cells)
+        {
+            float road = ZoneRoadWidth > 0f ? ZoneRoadWidth : 16f;
+            return (ZoneSecondaryRoadWidth > 0f ? ZoneSecondaryRoadWidth : road) + cells * ZoneCellSize;
+        }
+
+        private GridParameters ToGridParametersRaw() => new GridParameters
         {
             Mode = Mode,
             Columns = Columns,
             Rows = Rows,
             SpacingMeters = SpacingMeters,
             AngleOffsetDegrees = AngleOffsetDegrees,
+            GridCurvature = GridCurvature,
+            Infill = (GridRoadGenerator.Core.InfillPattern)Unity.Mathematics.math.clamp(InfillPattern, 0, 3),
+            GridCurveStyle = GridCurveStyle == 0 ? GridRoadGenerator.Core.CurveStyle.Arc : GridRoadGenerator.Core.CurveStyle.SCurve,
             CulDeSacMode = CulDeSacMode,
             CulDeSacAxis = CulDeSacAxis,
             CulDeSacDepth = CulDeSacDepth,
@@ -607,8 +712,10 @@ namespace GridRoadGenerator.Settings
             OrganicSeed = OrganicSeed,
             ContourMode = ContourMode,
             AlignToTerrain = AlignToTerrain,
-            // Liaisons piétonnes retirées (le jeu effaçait les chemins quelques secondes après la pose).
+            // Liaisons piétonnes retirées : en jeu, les chemins restaient refusés (InvalidShape) malgré
+            // les cols d'impasse et les sorties à angle droit (2026-10-18). Code Core conservé.
             PedestrianLinks = false,
+            CulDeSacCapRadius = CulDeSacCapRadius,
             MixedMode = MixedMode,
             MixedCoreRadius = MixedCoreRadius > 0f ? MixedCoreRadius : GridRoadGenerator.Core.GridGenerator.MixedCoreRadiusDefault,
             ContourSpacing = ContourSpacing,

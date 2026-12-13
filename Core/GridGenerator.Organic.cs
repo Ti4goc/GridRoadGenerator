@@ -33,6 +33,8 @@ namespace GridRoadGenerator.Core
         private const float OrganicStep = 8f;
         /// <summary>Distance minimale (m), le long d'une rue, entre deux carrefours ou entre un carrefour et un bout.</summary>
         private const float OrganicMinJunctionGap = 45f;
+        /// <summary>Longueur minimale (m) d'un tronçon de raccord sans impasses (voir RemoveCulDeSacs).</summary>
+        private const float OrganicMinPiece = 42f;
         /// <summary>
         /// Distance minimale (m) entre le bout d'une impasse et toute autre rue, mesurée sur les
         /// polylignes : marge incluse pour l'écart des vraies courbes du jeu (jusqu'à ~8 m).
@@ -168,6 +170,8 @@ namespace GridRoadGenerator.Core
             public readonly SortedSet<int> Junctions = new SortedSet<int>();
             public bool Main;
             public bool DeadEnd;
+            public bool Removed;
+            public int Parent = -1, Origin = -1;
 
             private float[] _cumulative;
 
@@ -222,6 +226,8 @@ namespace GridRoadGenerator.Core
             private static long Key(int x, int z) => ((long)x << 32) ^ (uint)z;
             private static int2 CellOf(float2 p) => new int2((int)math.floor(p.x / Cell), (int)math.floor(p.y / Cell));
 
+            public void Clear() => _cells.Clear();
+
             public void Add(int street, int point)
             {
                 int2 c = CellOf(_streets[street].Points[point]);
@@ -251,7 +257,8 @@ namespace GridRoadGenerator.Core
                         }
                         foreach ((int s, int i) in list)
                         {
-                            if (skip != null && skip(s, i))
+                            // Point retiré depuis l'indexation (rue raccourcie, voir RemoveCulDeSacs).
+                            if (i >= _streets[s].Points.Count || (skip != null && skip(s, i)))
                             {
                                 continue;
                             }
@@ -289,6 +296,7 @@ namespace GridRoadGenerator.Core
                     MinOrganicStreetSpacing, MaxOrganicStreetSpacing);
                 _maxTurn = math.radians(OrganicMaxTurnDegrees) * math.saturate(parameters.OrganicCurviness / 100f);
                 _loopShare = math.saturate(parameters.OrganicLoopShare / 100f);
+                _noCulDeSacs = _loopShare >= 0.999f;
                 _random = new System.Random(math.clamp(parameters.OrganicSeed, MinOrganicSeed, MaxOrganicSeed) * 7919 + 17);
                 _perimeter = new PerimeterGrid(polygon);
                 _index = new StreetIndex(_streets);
@@ -321,6 +329,10 @@ namespace GridRoadGenerator.Core
                     return new List<RoadSegmentDef>();
                 }
                 GrowBranches();
+                if (_noCulDeSacs)
+                {
+                    RemoveCulDeSacs();
+                }
                 return Emit();
             }
 
@@ -611,7 +623,178 @@ namespace GridRoadGenerator.Core
                     branch.DeadEnd = true;
                 }
                 parentStreet.Junctions.Add(origin);
+                branch.Parent = parent;
+                branch.Origin = origin;
                 AddStreet(branch);
+                return true;
+            }
+
+            private bool _noCulDeSacs;
+
+            /// <summary>
+            /// Prolonge la branche tout droit jusqu'au périmètre (au plus 2 x OrganicTipClearance), à angle
+            /// ouvert (OrganicMinEntryAngle) : son bout devient une entrée comme celles de la rue principale.
+            /// </summary>
+            private bool ReachPerimeter(OrganicStreet branch, float2 heading, int self = -1)
+            {
+                float2 tip = branch.Points[branch.Points.Count - 1];
+                float reach = 2f * OrganicTipClearance + OrganicStep;
+                float best = float.MaxValue;
+                int edge = -1;
+                for (int k = 0; k < _polygon.Count; k++)
+                {
+                    float2 a = _polygon[k], b = _polygon[(k + 1) % _polygon.Count];
+                    if (SegmentIntersection(tip, tip + heading * reach, a, b, out float t) && t < best)
+                    {
+                        best = t;
+                        edge = k;
+                    }
+                }
+                if (edge < 0) return false;
+                float2 edgeDir = math.normalizesafe(_polygon[(edge + 1) % _polygon.Count] - _polygon[edge]);
+                if (math.abs(edgeDir.x * heading.y - edgeDir.y * heading.x) < math.sin(math.radians(OrganicMinEntryAngle))) return false;
+                float2 hit = tip + heading * reach * best;
+                // Rien d'autre sur le chemin jusqu'au périmètre (ni au point d'arrivée).
+                float pathLength = math.distance(tip, hit);
+                for (float t = OrganicStep; t <= pathLength; t += OrganicStep)
+                {
+                    float2 m = math.lerp(tip, hit, t / pathLength);
+                    if (_index.Nearest(m, 0.4f * _spacing, (s2, i2) => s2 == self, out _, out _, out _)) return false;
+                }
+                if (_index.Nearest(hit, 0.5f * _spacing, (s2, i2) => s2 == self, out _, out _, out _)) return false;
+                int n = math.max(1, (int)math.ceil(math.distance(tip, hit) / OrganicStep));
+                for (int k = 1; k <= n; k++)
+                {
+                    branch.Points.Add(k == n ? hit : math.lerp(tip, hit, (float)k / n));
+                }
+                return true;
+            }
+
+            /// <summary>
+            /// 0 % d'impasses (retour utilisateur : "I wish I could turn off cul-de-sacs") : chaque bout
+            /// d'impasse rejoint la rue la plus proche devant lui (±60°, 1,5 x l'espacement) ou le
+            /// périmètre droit devant ; sinon la rue est raccourcie jusqu'à son dernier carrefour, ou
+            /// retirée si elle n'en a pas. Les branches poussent d'abord normalement (elles portent
+            /// d'autres branches), pour garder un quartier aussi dense.
+            /// </summary>
+            private void RemoveCulDeSacs()
+            {
+                float aheadCos = math.cos(math.radians(75f));
+                for (int pass = 0; pass < 40; pass++)
+                {
+                    bool changed = false;
+                    for (int s = 0; s < _streets.Count; s++)
+                    {
+                        OrganicStreet street = _streets[s];
+                        if (street.Removed || !street.DeadEnd || street.Points.Count < 3) continue;
+                        int n = street.Points.Count;
+                        float2 tip = street.Points[n - 1];
+                        float2 heading = math.normalizesafe(tip - street.Points[n - 3]);
+                        int self = s;
+                        // Plusieurs candidats, du plus proche au plus loin (une rue refusée n'est plus proposée).
+                        var tried = new HashSet<int>();
+                        bool Skip(int s2, int i2)
+                        {
+                            if (s2 == self || _streets[s2].Removed || tried.Contains(s2)) return true;
+                            float2 d = _streets[s2].Points[i2] - tip;
+                            return math.dot(math.normalizesafe(d), heading) < aheadCos;
+                        }
+                        bool joined = false;
+                        int hitStreet = -1, hitPoint = -1;
+                        float distance = 0f;
+                        // Dernier tronçon (dernier carrefour -> nouveau bout) assez long : pas de tronçon minuscule.
+                        int lastJunctionHere = -1;
+                        foreach (int j in street.Junctions) lastJunctionHere = j;
+                        float tail = street.Along(street.Points.Count - 1) - (lastJunctionHere >= 0 ? street.Along(lastJunctionHere) : 0f);
+                        for (int attempt = 0; attempt < 5 && !joined; attempt++)
+                        {
+                            if (!_index.Nearest(tip, 2.2f * _spacing, Skip, out hitStreet, out hitPoint, out distance)) break;
+                            // Liaison droite à part (coupure au bout) : chaque côté assez long pour un tronçon.
+                            joined = distance >= OrganicMinPiece && tail >= OrganicMinPiece && CanJoin(tip, s, hitStreet, hitPoint);
+                            if (!joined) tried.Add(hitStreet);
+                        }
+                        if (joined)
+                        {
+                            float2 q = _streets[hitStreet].Points[hitPoint];
+                            street.Junctions.Add(street.Points.Count - 1);
+                            int steps = math.max(1, (int)math.ceil(distance / OrganicStep));
+                            for (int k = 1; k <= steps; k++) street.Points.Add(k == steps ? q : math.lerp(tip, q, (float)k / steps));
+                            _streets[hitStreet].Junctions.Add(hitPoint);
+                            street.DeadEnd = false;
+                            changed = true;
+                            continue;
+                        }
+                        if (ReachPerimeter(street, heading, s))
+                        {
+                            street.DeadEnd = false;
+                            changed = true;
+                            continue;
+                        }
+                        // Raccourcie jusqu'à son dernier carrefour (une autre branche y continue), ou retirée.
+                        int lastJunction = -1;
+                        foreach (int j in street.Junctions) lastJunction = j;
+                        if (lastJunction > 0)
+                        {
+                            street.Points.RemoveRange(lastJunction + 1, street.Points.Count - lastJunction - 1);
+                        }
+                        else
+                        {
+                            street.Removed = true;
+                            if (street.Parent >= 0)
+                            {
+                                OrganicStreet parent = _streets[street.Parent];
+                                parent.Junctions.Remove(street.Origin);
+                                // Rue mère déjà raccourcie jusqu'à ce carrefour : son bout redevient libre.
+                                if (!parent.Main && street.Origin == parent.Points.Count - 1) parent.DeadEnd = true;
+                            }
+                        }
+                        street.DeadEnd = false;
+                        changed = true;
+                    }
+                    if (!changed) break;
+                    _index.Clear();
+                    for (int s = 0; s < _streets.Count; s++)
+                    {
+                        if (_streets[s].Removed) continue;
+                        for (int i = 0; i < _streets[s].Points.Count; i++) _index.Add(s, i);
+                    }
+                }
+                // Carrefours devenus orphelins (branche retirée ou rue raccourcie) : plus de coupure à
+                // ces points, sinon des tronçons courts entre deux simples virages.
+                var ends = new HashSet<(int, int)>();
+                foreach (OrganicStreet other in _streets)
+                {
+                    if (other.Removed || other.Points.Count < 2) continue;
+                    foreach (float2 q in new[] { other.Points[0], other.Points[other.Points.Count - 1] })
+                    {
+                        ends.Add(((int)math.round(q.x * 4f), (int)math.round(q.y * 4f)));
+                    }
+                }
+                foreach (OrganicStreet street in _streets)
+                {
+                    if (street.Removed) continue;
+                    street.Junctions.RemoveWhere(j => j <= 0 || j >= street.Points.Count - 1
+                        || !ends.Contains(((int)math.round(street.Points[j].x * 4f), (int)math.round(street.Points[j].y * 4f))));
+                }
+            }
+            /// <summary>Comme CanLoop, pour une rue déjà posée (ses propres points sont ignorés).</summary>
+            private bool CanJoin(float2 p, int self, int street, int point)
+            {
+                OrganicStreet target = _streets[street];
+                if (!target.FreeAt(point, OrganicMinJunctionGap)) return false;
+                float2 q = target.Points[point];
+                float2 dir = math.normalizesafe(q - p);
+                float2 tangent = target.Tangent(point);
+                if (math.abs(dir.x * tangent.y - dir.y * tangent.x) < math.sin(math.radians(OrganicMinLoopAngle))) return false;
+                float length = math.distance(p, q);
+                for (float t = OrganicStep; t < length - OrganicStep; t += OrganicStep)
+                {
+                    float2 m = math.lerp(p, q, t / length);
+                    // La rue visée n'est ignorée que près du point d'arrivée (une rue courbe peut repasser sur le chemin).
+                    if (_index.Nearest(m, 0.4f * _spacing, (s2, i2) => s2 == self || _streets[s2].Removed
+                            || (s2 == street && math.distance(target.Points[i2], q) < math.distance(m, q) + OrganicStep), out _, out _, out _)) return false;
+                    if (_perimeter.Distance(m, OrganicClearance) < OrganicClearance) return false;
+                }
                 return true;
             }
 
@@ -671,7 +854,11 @@ namespace GridRoadGenerator.Core
                 var result = new List<RoadSegmentDef>();
                 foreach (OrganicStreet street in _streets)
                 {
-                    var cuts = new SortedSet<int>(street.Junctions) { 0, street.Points.Count - 1 };
+                    if (street.Removed || street.Points.Count < 2) continue;
+                    var cuts = new SortedSet<int>();
+                    foreach (int j in street.Junctions) if (j < street.Points.Count) cuts.Add(j);
+                    cuts.Add(0);
+                    cuts.Add(street.Points.Count - 1);
                     var cutList = new List<int>(cuts);
                     for (int c = 0; c + 1 < cutList.Count; c++)
                     {

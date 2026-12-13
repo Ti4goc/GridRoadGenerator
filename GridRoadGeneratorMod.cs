@@ -121,6 +121,10 @@ namespace GridRoadGenerator
                     FreeAreaTranslations.AddTo(entries, localeCode);
                     RoundaboutTranslations.AddTo(entries, localeCode);
                     ToolsTranslations.AddTo(entries, localeCode);
+                    ZoneCellsTranslations.AddTo(entries, localeCode);
+                    CurvatureTranslations.AddTo(entries, localeCode);
+                    InfillTranslations.AddTo(entries, localeCode);
+                    LayerSpacingTranslations.AddTo(entries, localeCode);
                     localizationManager.AddSource(localeCode, new LocaleSource(entries));
                     _registeredLocales.Add(localeCode);
                     Log.Info($"Localisation enregistrée : {localeCode}");

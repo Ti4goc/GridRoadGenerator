@@ -128,6 +128,19 @@ namespace GridRoadGenerator.Core
         public int Rows;
         public int Columns;
         public float SpacingMeters;
+        /// <summary>
+        /// Espacement exact (taille en cases de zonage, retour utilisateur : "there always seems to be
+        /// gaps between the blocks") : les lignes sont posées tous les SpacingMeters / SuperblockZoneMeters
+        /// à partir du centre, le reste allant aux bandes du bord — au lieu d'être étirées pour remplir
+        /// la zone, ce qui changeait la profondeur des quarteirões.
+        /// </summary>
+        public bool ExactSpacing;
+        /// <summary>Grelha : courbure des rues entre leurs carrefours, 0–100 (0 = droites).</summary>
+        public float GridCurvature;
+        /// <summary>Forme de la courbure : arc (bombée d'un côté) ou S (d'un côté puis de l'autre).</summary>
+        public CurveStyle GridCurveStyle;
+        /// <summary>Motif posé dans chaque quarteirão de la structure (voir GenerateAny), None = aucun.</summary>
+        public InfillPattern Infill;
         /// <summary>Rotation additionnelle (degrés, -90..+90) de la grille par rapport à l'arête la plus longue du polygone.</summary>
         public float AngleOffsetDegrees;
         /// <summary>
@@ -137,6 +150,8 @@ namespace GridRoadGenerator.Core
         public bool AlignToTerrain;
         /// <summary>Liaisons piétonnes du bout des impasses vers la rue voisine (voir AddPedestrianLinks).</summary>
         public bool PedestrianLinks;
+        /// <summary>Rayon extérieur (m) du cercle de retournement posé en bout d'impasse, mesuré dans le jeu (0 = 13 m).</summary>
+        public float CulDeSacCapRadius;
         /// <summary>Motif "Misto" : Radial dans un cercle central, Orgânico autour (voir GenerateMixed).</summary>
         public bool MixedMode;
         /// <summary>Rayon (m) du cercle central du motif Misto.</summary>
@@ -502,8 +517,8 @@ namespace GridRoadGenerator.Core
             }
             else
             {
-                uPositions = DistributeFixed(lmin.x, lmax.x, parameters.SpacingMeters);
-                vPositions = DistributeFixed(lmin.y, lmax.y, parameters.SpacingMeters);
+                uPositions = parameters.ExactSpacing ? DistributeExact(lmin.x, lmax.x, parameters.SpacingMeters) : DistributeFixed(lmin.x, lmax.x, parameters.SpacingMeters);
+                vPositions = parameters.ExactSpacing ? DistributeExact(lmin.y, lmax.y, parameters.SpacingMeters) : DistributeFixed(lmin.y, lmax.y, parameters.SpacingMeters);
             }
 
             // Clipping de chaque ligne au polygone (intervalles intérieurs).
@@ -517,6 +532,7 @@ namespace GridRoadGenerator.Core
             List<RoadSegmentDef> grid = BuildSubSegments(uLines, vLines, origin, uDir, vDir, y, parameters, out omittedNodeCount, out roundabout);
             // Rues qui abordent le périmètre presque parallèles à lui (angle aigu), ou bout très court.
             CleanPerimeterEnds(grid, selectedNodePositions, s => !s.IsCulDeSacEnd);
+            ApplyGridCurvature(grid, parameters.GridCurvature, parameters.GridCurveStyle);
             return WithPedestrianLinks(grid, polygon, y, parameters);
         }
 
@@ -843,7 +859,7 @@ namespace GridRoadGenerator.Core
         {
             if (parameters.PedestrianLinks && segments.Count > 0)
             {
-                AddPedestrianLinks(segments, polygon, y);
+                AddPedestrianLinks(segments, polygon, y, parameters.CulDeSacCapRadius > 0f ? parameters.CulDeSacCapRadius : 13f);
             }
             return segments;
         }
@@ -1038,6 +1054,28 @@ namespace GridRoadGenerator.Core
         /// donne des cellules de largeur quasi identique partout, au prix d'un espacement réel
         /// légèrement différent de `spacing` (jamais plus de spacing/2 d'écart).
         /// </summary>
+        /// <summary>
+        /// Lignes exactement tous les `spacing` m, centrées dans [min,max] : chaque quarteirão intérieur a
+        /// la taille voulue ; le reste forme deux bandes au bord (une bande trop étroite pour un
+        /// quarteirão est rattachée au quarteirão voisin).
+        /// </summary>
+        private static List<float> DistributeExact(float min, float max, float spacing)
+        {
+            var lines = new List<float>();
+            if (spacing <= 0.5f) return lines;
+            float span = max - min;
+            int count = (int)math.floor(span / spacing);
+            if (count < 1) return lines;
+            float margin = 0.5f * (span - count * spacing);
+            bool edgeLines = margin >= 0.4f * spacing;
+            for (int k = edgeLines ? 0 : 1; k <= (edgeLines ? count : count - 1); k++)
+            {
+                float p = min + margin + k * spacing;
+                if (p > min + 1f && p < max - 1f) lines.Add(p);
+            }
+            return lines;
+        }
+
         private static List<float> DistributeFixed(float min, float max, float spacing)
         {
             if (spacing <= 0.5f) return new List<float>();
@@ -1317,8 +1355,8 @@ namespace GridRoadGenerator.Core
             List<float> vPedestrian = null;
             if (parameters.SuperblockMode)
             {
-                SplitSuperblockLines(lmin.x, lmax.x, parameters.SuperblockZoneMeters, out uPositions, out uPedestrian);
-                SplitSuperblockLines(lmin.y, lmax.y, parameters.SuperblockZoneMeters, out vPositions, out vPedestrian);
+                SplitSuperblockLines(lmin.x, lmax.x, parameters.SuperblockZoneMeters, parameters.ExactSpacing, out uPositions, out uPedestrian);
+                SplitSuperblockLines(lmin.y, lmax.y, parameters.SuperblockZoneMeters, parameters.ExactSpacing, out vPositions, out vPedestrian);
             }
             else
             {
@@ -1661,13 +1699,13 @@ namespace GridRoadGenerator.Core
         /// lignes internes en collectrices (une sur SuperblockSubdivisions, voir
         /// GridParameters.SuperblockMode) et en rues piétonnes.
         /// </summary>
-        private static void SplitSuperblockLines(float min, float max, float zoneMeters, out List<float> collectors, out List<float> pedestrian)
+        private static void SplitSuperblockLines(float min, float max, float zoneMeters, bool exact, out List<float> collectors, out List<float> pedestrian)
         {
             collectors = new List<float>();
             pedestrian = new List<float>();
             float zone = math.max(zoneMeters, SuperblockZoneMetersMin);
             int zoneCount = math.max(1, (int)math.round((max - min) / zone));
-            List<float> lines = DistributeEvenly(min, max, zoneCount - 1);
+            List<float> lines = exact ? DistributeExact(min, max, zone) : DistributeEvenly(min, max, zoneCount - 1);
             for (int i = 0; i < lines.Count; i++)
             {
                 // Index de ligne 1-based : 3, 6, 9... = collectrices.

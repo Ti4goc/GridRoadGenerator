@@ -103,10 +103,7 @@ namespace GridRoadGenerator.Systems
                     var sw = Stopwatch.StartNew();
                     try
                     {
-                        RoundaboutInfo roundabout = default;
-                        List<RoadSegmentDef> segments = loop
-                            ? GridGenerator.GenerateLoopGrid(positions, parameters)
-                            : GridGenerator.GenerateGrid(positions, parameters, out _, out roundabout);
+                        List<RoadSegmentDef> segments = GridGenerator.GenerateAny(positions, parameters, loop, out RoundaboutInfo roundabout);
                         List<RoadSegmentDef> road = withRoad && segments.Count > 0 ? FreeAreaPerimeter.PerimeterRoad(positions, segments) : null;
                         return (segments, roundabout, road, sw.Elapsed.TotalMilliseconds, (string)null);
                     }

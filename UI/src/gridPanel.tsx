@@ -79,6 +79,25 @@ import {
     culDeSacRatio$,
     followTerrain$,
     alignTerrain$,
+    sizeInCells$,
+    gridBlockCells$,
+    gridCurvature$,
+    infillPattern$,
+    setInfillPattern,
+    gridCurveStyle$,
+    setGridCurvature,
+    setGridCurveStyle,
+    superblockZoneCells$,
+    setSizeInCells,
+    setGridBlockCells,
+    setSuperblockZoneCells,
+    layersBySpacing$,
+    concentricLayerSpacing$,
+    radialLayerSpacing$,
+    layersFromSpacing$,
+    setLayersBySpacing,
+    setConcentricLayerSpacing,
+    setRadialLayerSpacing,
     generateGrid,
     LiveField,
     loopCulDeSacRatio$,
@@ -228,22 +247,18 @@ const CULDESAC_AXIS_ROWS = 1;
 const CULDESAC_AXIS_BOTH = 2;
 
 // ------------------------------------------------------------------
-// Panneau déplaçable : drag par la barre de titre, position persistée
-// (localStorage cohtml : survit aux ouvertures et aux sessions de jeu).
-// Le Panel draggable de cs2/ui n'expose pas la position finale, d'où
-// cette implémentation manuelle, pattern courant des mods CS2.
+// Panneau à place fixe (demande utilisateur) : collé au bord gauche, au bord droit quand un mod de
+// lecture de droite à gauche (arabe, persan) miroite l'interface. Seule la largeur se règle, par le
+// bord intérieur.
 // ------------------------------------------------------------------
 
-const PANEL_POSITION_KEY = "GridRoadGenerator.panelPosition";
-const DEFAULT_POSITION = { x: 12, y: 220 };
-/// Marge (px) de panneau qui doit toujours rester visible à l'écran.
-const MIN_VISIBLE = 60;
+/// Marges (rem) depuis le haut et le bord de l'écran, sous les boutons du coin supérieur.
+const PANEL_TOP_REM = 60;
+const PANEL_SIDE_REM = 12;
 
-type PanelPosition = { x: number; y: number };
-
-/// Hauteur (rem, écran 1080p) réservée en bas de l'écran à la barre d'outils du jeu. Le menu de choix
-/// des routes ne s'ouvre plus avec l'outil (GetPrefab nul) : plus besoin de lui réserver de place.
-const BOTTOM_RESERVE_REM = 90;
+/// Hauteur (rem, écran 1080p) réservée en bas de l'écran à la barre d'outils et à la barre de temps du jeu,
+/// le panneau (fixe, en haut à gauche) s'arrête au-dessus ; le reste défile dans le panneau.
+const BOTTOM_RESERVE_REM = 135;
 /// Hauteur minimale du panneau (px), même panneau placé très bas.
 const MIN_PANEL_HEIGHT = 240;
 
@@ -274,26 +289,6 @@ const loadPanelWidth = (): number | null => {
     }
 };
 
-const clampToScreen = (x: number, y: number, panelWidth: number): PanelPosition => ({
-    x: Math.min(Math.max(x, MIN_VISIBLE - panelWidth), window.innerWidth - MIN_VISIBLE),
-    y: Math.min(Math.max(y, 0), window.innerHeight - MIN_VISIBLE),
-});
-
-const loadPanelPosition = (): PanelPosition => {
-    try {
-        const raw = localStorage.getItem(PANEL_POSITION_KEY);
-        if (raw) {
-            const pos = JSON.parse(raw);
-            if (typeof pos.x === "number" && typeof pos.y === "number") {
-                // Reclampe au chargement (la résolution a pu changer entre deux sessions).
-                return clampToScreen(Math.max(pos.x, 0), pos.y, 0);
-            }
-        }
-    } catch {
-        // localStorage indisponible ou contenu corrompu : position par défaut.
-    }
-    return DEFAULT_POSITION;
-};
 
 // ------------------------------------------------------------------
 // Repli par section : ce panneau évite volontairement toute la famille
@@ -365,8 +360,7 @@ const SectionFoldout = ({ title, headerExtra, expanded, onToggle, locked, childr
 // sur le mockup "Seletor segmentado (ícones)" approuvé — piste pleine largeur
 // avec curseur glissable pour les sliders, piste+curseur pour les interrupteurs,
 // gros boutons icône+libellé empilés pour Padrão. Glisser-déposer manuel
-// (mousemove/mouseup sur window), même recette que le drag du panneau lui-même
-// (voir startDrag plus bas dans LegacyGridPanel).
+// (mousemove/mouseup sur window).
 // ------------------------------------------------------------------
 
 type SliderControlProps = {
@@ -667,6 +661,44 @@ export const LegacyGridPanel = () => {
     const angleOffset = useValue(angleOffset$);
     const followTerrain = useValue(followTerrain$);
     const alignTerrain = useValue(alignTerrain$);
+    // Taille en cases de zonage (retour utilisateur : zones sans trous entre les quarteirões).
+    const sizeInCells = useValue(sizeInCells$);
+    const gridBlockCells = useValue(gridBlockCells$);
+    const gridCurvature = useValue(gridCurvature$);
+    const infillPattern = useValue(infillPattern$);
+    const gridCurveStyle = useValue(gridCurveStyle$);
+    const superblockZoneCells = useValue(superblockZoneCells$);
+    const cellsUnit = " " + translate("GridRoadGenerator.UI.ZoneCellsUnit", "cells") as string;
+    // Anneaux par espacement (retour utilisateur : "an option for a width between each layer").
+    const layersBySpacing = useValue(layersBySpacing$);
+    const concentricLayerSpacing = useValue(concentricLayerSpacing$);
+    const radialLayerSpacing = useValue(radialLayerSpacing$);
+    const layersFromSpacing = useValue(layersFromSpacing$);
+    const layerSpacingToggle = (
+        <ToggleRow
+            label={<RowIcon icon="Media/Glyphs/Length.svg" text={translate("GridRoadGenerator.UI.LayersBySpacing", "Set by distance") as string} />}
+            tipTitle={translate("GridRoadGenerator.UI.LayersBySpacing", "Set by distance") as string}
+            tip={tip("LayersBySpacing")}
+            checked={layersBySpacing}
+            onChange={setLayersBySpacing}
+        />
+    );
+    const layerSpacingSlider = (value: number, onChange: (v: number) => void) => (
+        <SliderControl
+            label={<RowIcon icon={iconRows} text={(translate("GridRoadGenerator.UI.LayerSpacing", "Distance between layers") as string)
+                + (layersFromSpacing >= 0 ? ` (${layersFromSpacing})` : "")} />}
+            tipTitle={translate("GridRoadGenerator.UI.LayerSpacing", "Distance between layers") as string}
+            tip={tip("LayerSpacing")}
+            value={value}
+            min={40}
+            max={300}
+            step={10}
+            unit="m"
+            onChange={onChange}
+            onDragPreview={(v) => setLivePreview(radialMode ? LiveField.RadialLayerSpacing : LiveField.ConcentricLayerSpacing, v)}
+            onDragEnd={clearLivePreview}
+        />
+    );
     const culDeSacMode = useValue(culDeSacMode$);
     const culDeSacAxis = useValue(culDeSacAxis$);
     const culDeSacDepth = useValue(culDeSacDepth$);
@@ -698,6 +730,9 @@ export const LegacyGridPanel = () => {
     const mixedMode = useValue(mixedMode$);
     const mixedCoreRadius = useValue(mixedCoreRadius$);
     const gridVariant = treeMode || organicMode || contourMode || mixedMode;
+    // Estrutura + enchimento : Radial, Concêntrico, Super-quarteirão, ou la Grelha simple.
+    const infillAvailable = loopMode ? concentricMode || superblockMode : !gridVariant;
+    const infillActive = infillAvailable && infillPattern > 0 && !(!loopMode && infillPattern === 1);
     // Motif sélectionné : nom et description affichés sous la faixa de ícones.
     const selectedPattern = !loopMode
         ? mixedMode ? "PatternMixed" : treeMode ? "PatternTree" : organicMode ? "PatternOrganic" : contourMode ? "PatternContour" : "PatternGrid"
@@ -755,7 +790,6 @@ export const LegacyGridPanel = () => {
     const secondaryRoadPrefabIcon = useValue(secondaryRoadPrefabIcon$);
     const anarchyAvailable = useValue(anarchyAvailable$);
     const anarchyEnabled = useValue(anarchyEnabled$);
-    const [panelPosition, setPanelPosition] = useState<PanelPosition>(loadPanelPosition);
     const panelRef = useRef<HTMLDivElement>(null);
     // Seule la géométrie s'ouvre par défaut ; les autres sections restent repliées
     // tant que le joueur ne les déplie pas explicitement.
@@ -813,32 +847,25 @@ export const LegacyGridPanel = () => {
         return null;
     }
 
-    // Bords gauche/droit : largeur (et position, bord gauche) ; double clic : largeur d'origine.
-    const startResize = (side: "left" | "right") => (event: React.MouseEvent) => {
+    // Bord intérieur (droit, ou gauche en lecture RTL) : largeur ; double clic : largeur d'origine.
+    const startResize = (event: React.MouseEvent) => {
         event.stopPropagation();
         event.preventDefault();
         const startX = event.clientX;
         const startWidth = panelWidth;
-        const startLeft = panelPosition.x;
-        const top = panelPosition.y;
         let latest = startWidth;
-        const leftFor = (width: number) => startLeft + (startWidth - width) * remPx();
+        document.body.classList.add("grg-resizing");
         const onMove = (ev: MouseEvent) => {
             const delta = (ev.clientX - startX) / remPx();
-            latest = clampWidth(side === "right" ? startWidth + delta : startWidth - delta);
+            latest = clampWidth(rtl ? startWidth - delta : startWidth + delta);
             setStoredWidth(latest);
-            if (side === "left") {
-                setPanelPosition({ x: leftFor(latest), y: top });
-            }
         };
         const onUp = () => {
             window.removeEventListener("mousemove", onMove);
             window.removeEventListener("mouseup", onUp);
+            document.body.classList.remove("grg-resizing");
             try {
                 localStorage.setItem(PANEL_WIDTH_KEY, String(latest));
-                if (side === "left") {
-                    localStorage.setItem(PANEL_POSITION_KEY, JSON.stringify({ x: leftFor(latest), y: top }));
-                }
             } catch {
                 // stockage indisponible : la largeur vaut pour la session
             }
@@ -855,31 +882,6 @@ export const LegacyGridPanel = () => {
         }
     };
 
-    const startDrag = (event: React.MouseEvent) => {
-        const rect = panelRef.current?.getBoundingClientRect();
-        if (!rect) {
-            return;
-        }
-        const offsetX = event.clientX - rect.left;
-        const offsetY = event.clientY - rect.top;
-
-        const positionFrom = (ev: MouseEvent) =>
-            clampToScreen(ev.clientX - offsetX, ev.clientY - offsetY, rect.width);
-        const onMove = (ev: MouseEvent) => setPanelPosition(positionFrom(ev));
-        const onUp = (ev: MouseEvent) => {
-            window.removeEventListener("mousemove", onMove);
-            window.removeEventListener("mouseup", onUp);
-            const final = positionFrom(ev);
-            setPanelPosition(final);
-            try {
-                localStorage.setItem(PANEL_POSITION_KEY, JSON.stringify(final));
-            } catch {
-                // Pas de persistance possible : la position reste valable pour la session.
-            }
-        };
-        window.addEventListener("mousemove", onMove);
-        window.addEventListener("mouseup", onUp);
-    };
 
     const fitMode = mode === MODE_FIT;
 
@@ -1211,13 +1213,12 @@ export const LegacyGridPanel = () => {
         <div
             ref={panelRef}
             className={[styles.panelWrapper, compact && "grg-compact", rtl && "grg-rtl"].filter(Boolean).join(" ")}
-            style={{ left: `${panelPosition.x}px`, top: `${panelPosition.y}px`, width: `${panelWidth}rem` }}>
-            <div className={`${styles.resizeHandle} ${styles.resizeHandleLeft}`} onMouseDown={startResize("left")} onDoubleClick={resetWidth} />
-            <div className={`${styles.resizeHandle} ${styles.resizeHandleRight}`} onMouseDown={startResize("right")} onDoubleClick={resetWidth} />
-            <div className={styles.panel} style={{ maxHeight: `${maxPanelHeight(panelPosition.y)}px` }}>
+            style={{ [rtl ? "right" : "left"]: `${PANEL_SIDE_REM}rem`, top: `${PANEL_TOP_REM}rem`, width: `${panelWidth}rem` }}>
+            <div className={`${styles.resizeHandle} ${rtl ? styles.resizeHandleLeft : styles.resizeHandleRight}`} onMouseDown={startResize} onDoubleClick={resetWidth} />
+            <div className={styles.panel} style={{ maxHeight: `${maxPanelHeight(PANEL_TOP_REM * remPx())}px` }}>
                 {/* Barre de titre calquée sur les panneaux du jeu (infoview) : icône à
                     gauche, titre centré, fermeture à droite, fond sombre du jeu. */}
-                <div className={styles.header} onMouseDown={startDrag}>
+                <div className={styles.header}>
                     <img src={panelIcon} className={styles.headerIcon} />
                     <span className={styles.headerTitle}>
                         {translate("GridRoadGenerator.UI.Title", "Grid Road Generator")}
@@ -1487,6 +1488,26 @@ export const LegacyGridPanel = () => {
                                 <div className={styles.patternInfoDescription}>{tip(selectedPattern)}</div>
                             </Tip>
                         </div>
+                        {/* Estrutura + enchimento : un second motif remplit chaque quarteirão entre les voies principales. */}
+                        {infillAvailable && (
+                            <div className={styles.dropdownRow}>
+                                <Tip title={translate("GridRoadGenerator.UI.Infill", "Infill")} description={tip("Infill")}>
+                                    <span><RowIcon icon={patternOrganic} text={translate("GridRoadGenerator.UI.Infill", "Infill") as string} /></span>
+                                </Tip>
+                                <div className={styles.patternButtons}>
+                                    <PatternButton icon="Media/Glyphs/Close.svg" label={translate("GridRoadGenerator.UI.InfillNone", "None")}
+                                        selected={infillPattern === 0} onSelect={() => setInfillPattern(0)} />
+                                    {(loopMode || gridVariant) && (
+                                        <PatternButton icon={patternGrid} label={translate("GridRoadGenerator.UI.PatternGrid", "Grid")}
+                                            selected={infillPattern === 1} onSelect={() => setInfillPattern(1)} />
+                                    )}
+                                    <PatternButton icon={patternTree} label={translate("GridRoadGenerator.UI.PatternTree", "Tree")}
+                                        selected={infillPattern === 2} onSelect={() => setInfillPattern(2)} />
+                                    <PatternButton icon={patternOrganic} label={translate("GridRoadGenerator.UI.PatternOrganic", "Organic")}
+                                        selected={infillPattern === 3} onSelect={() => setInfillPattern(3)} />
+                                </div>
+                            </div>
+                        )}
                     </div>
 
                     <div className={styles.topBar}>
@@ -1539,7 +1560,22 @@ export const LegacyGridPanel = () => {
                         expanded={geometryExpanded}
                         onToggle={() => setGeometryExpanded((value) => !value)}>
                         <SubGroup>{translate("GridRoadGenerator.UI.GroupShape", "Shape")}</SubGroup>
-                        {!loopMode && treeMode && (
+                        {infillActive && <SubGroup>{translate("GridRoadGenerator.UI.Infill", "Infill")}</SubGroup>}
+                        {infillActive && infillPattern === 1 && (
+                            <SliderControl
+                                label={<RowIcon icon="Media/Glyphs/Length.svg" text={translate("GridRoadGenerator.UI.SpacingShort", "Spacing") as string} />}
+                                tipTitle={translate("GridRoadGenerator.UI.SpacingShort", "Spacing") as string}
+                                tip={tip("Spacing")}
+                                value={spacing}
+                                min={40}
+                                max={300}
+                                unit="m"
+                                onChange={setSpacing}
+                                onDragPreview={(value) => setLivePreview(LiveField.Spacing, value)}
+                                onDragEnd={clearLivePreview}
+                            />
+                        )}
+                        {((!loopMode && treeMode) || (infillActive && infillPattern === 2)) && (
                             <>
                                 <SliderControl
                                     label={<RowIcon icon={iconRows} text={translate("GridRoadGenerator.UI.TreeBranchSpacing", "Branch spacing") as string} />}
@@ -1643,7 +1679,7 @@ export const LegacyGridPanel = () => {
                                 />
                             </>
                         )}
-                        {!loopMode && (organicMode || mixedMode) && (
+                        {((!loopMode && (organicMode || mixedMode)) || (infillActive && infillPattern === 3)) && (
                             <>
                                 <SliderControl
                                     label={<RowIcon icon={iconCollectorSpacing} text={translate("GridRoadGenerator.UI.OrganicStreetSpacing", "Street spacing") as string} />}
@@ -1669,16 +1705,18 @@ export const LegacyGridPanel = () => {
                                     onDragPreview={(value) => setLivePreview(LiveField.OrganicCurviness, value)}
                                     onDragEnd={clearLivePreview}
                                 />
+                                {/* Part d'impasses (retour utilisateur : "I wish I could turn off cul-de-sacs") : l'inverse
+                                    de la part de boucles ; à 0 %, chaque bout rejoint une rue ou le périmètre. */}
                                 <SliderControl
-                                    label={<RowIcon icon={iconCircleOutline} text={translate("GridRoadGenerator.UI.OrganicLoopShare", "Loops") as string} />}
-                                    tipTitle={translate("GridRoadGenerator.UI.OrganicLoopShare", "Loops") as string}
-                                    tip={tip("OrganicLoopShare")}
-                                    value={organicLoopShare}
+                                    label={<RowIcon icon={iconCulDeSacFrequency} text={translate("GridRoadGenerator.UI.CulDeSac", "Cul-de-sac") as string} />}
+                                    tipTitle={translate("GridRoadGenerator.UI.CulDeSac", "Cul-de-sac") as string}
+                                    tip={tip("CulDeSacRatio")}
+                                    value={100 - organicLoopShare}
                                     min={0}
                                     max={100}
                                     unit="%"
-                                    onChange={setOrganicLoopShare}
-                                    onDragPreview={(value) => setLivePreview(LiveField.OrganicLoopShare, value)}
+                                    onChange={(value) => setOrganicLoopShare(100 - value)}
+                                    onDragPreview={(value) => setLivePreview(LiveField.OrganicLoopShare, 100 - value)}
                                     onDragEnd={clearLivePreview}
                                 />
                                 <SliderControl
@@ -1745,12 +1783,35 @@ export const LegacyGridPanel = () => {
                                     onDragPreview={(value) => setLivePreview(LiveField.Rows, value)}
                                     onDragEnd={clearLivePreview}
                                 />
+                                {!fitMode && (
+                                <ToggleRow
+                                    label={<RowIcon icon="Media/Tools/Snap Options/ZoneGrid.svg" text={translate("GridRoadGenerator.UI.SizeInZoneCells", "Zone cells") as string} />}
+                                    tipTitle={translate("GridRoadGenerator.UI.SizeInZoneCells", "Zone cells") as string}
+                                    tip={tip("SizeInZoneCells")}
+                                    checked={sizeInCells}
+                                    onChange={setSizeInCells}
+                                />
+                                )}
+                                {!fitMode && sizeInCells ? (
+                                <SliderControl
+                                    label={<RowIcon icon="Media/Glyphs/Length.svg" text={translate("GridRoadGenerator.UI.BlockDepthCells", "Block depth") as string} />}
+                                    tipTitle={translate("GridRoadGenerator.UI.BlockDepthCells", "Block depth") as string}
+                                    tip={tip("BlockDepthCells")}
+                                    value={gridBlockCells}
+                                    min={1}
+                                    max={6}
+                                    unit={cellsUnit}
+                                    onChange={setGridBlockCells}
+                                    onDragPreview={(value) => setLivePreview(LiveField.GridBlockCells, value)}
+                                    onDragEnd={clearLivePreview}
+                                />
+                                ) : (
                                 <SliderControl
                                     label={<RowIcon icon="Media/Glyphs/Length.svg" text={translate("GridRoadGenerator.UI.SpacingShort", "Spacing") as string} />}
                                     tipTitle={translate("GridRoadGenerator.UI.SpacingShort", "Spacing") as string}
                                     tip={tip("Spacing")}
                                     value={spacing}
-                                    min={100}
+                                    min={40}
                                     max={300}
                                     unit="m"
                                     disabled={fitMode}
@@ -1758,11 +1819,34 @@ export const LegacyGridPanel = () => {
                                     onDragPreview={(value) => setLivePreview(LiveField.Spacing, value)}
                                     onDragEnd={clearLivePreview}
                                 />
+                                )}
                             </>
                         )}
                         {/* Superblock : taille des zones (collectrice toutes les 3 zones, voir
                             GridGenerator.GenerateLoopGrid) au lieu de l'espacement des collectrices. */}
                         {loopMode && superblockMode && !concentricMode && (
+                            <>
+                            <ToggleRow
+                                label={<RowIcon icon="Media/Tools/Snap Options/ZoneGrid.svg" text={translate("GridRoadGenerator.UI.SizeInZoneCells", "Zone cells") as string} />}
+                                tipTitle={translate("GridRoadGenerator.UI.SizeInZoneCells", "Zone cells") as string}
+                                tip={tip("SizeInZoneCells")}
+                                checked={sizeInCells}
+                                onChange={setSizeInCells}
+                            />
+                            {sizeInCells ? (
+                            <SliderControl
+                                label={<RowIcon icon={iconCollectorSpacing} text={translate("GridRoadGenerator.UI.SuperblockZoneSize", "Zone size") as string} />}
+                                tipTitle={translate("GridRoadGenerator.UI.SuperblockZoneSize", "Zone size") as string}
+                                tip={tip("SuperblockZoneCells")}
+                                value={superblockZoneCells}
+                                min={12}
+                                max={50}
+                                unit={cellsUnit}
+                                onChange={setSuperblockZoneCells}
+                                onDragPreview={(value) => setLivePreview(LiveField.SuperblockZoneCells, value)}
+                                onDragEnd={clearLivePreview}
+                            />
+                            ) : (
                             <SliderControl
                                 label={<RowIcon icon={iconCollectorSpacing} text={translate("GridRoadGenerator.UI.SuperblockZoneSize", "Zone size") as string} />}
                                 tipTitle={translate("GridRoadGenerator.UI.SuperblockZoneSize", "Zone size") as string}
@@ -1775,6 +1859,8 @@ export const LegacyGridPanel = () => {
                                 onDragPreview={(value) => setLivePreview(LiveField.SuperblockZone, value)}
                                 onDragEnd={clearLivePreview}
                             />
+                            )}
+                            </>
                         )}
                         {/* Concêntrico : nombre d'anneaux (l'espacement en découle, voir
                             ConcentricGenerator) et nombre de rayons. */}
@@ -1783,6 +1869,8 @@ export const LegacyGridPanel = () => {
                                 {/* Borne haute = nombre d'anneaux que la forme sélectionnée permet
                                     (retour utilisateur : "no painel simplesmente bloqueia além do
                                     limite") ; désactivé si la forme est trop petite pour un anneau. */}
+                                {layerSpacingToggle}
+                                {layersBySpacing ? layerSpacingSlider(concentricLayerSpacing, setConcentricLayerSpacing) : (
                                 <SliderControl
                                     label={<RowIcon icon={iconRows} text={translate("GridRoadGenerator.UI.ConcentricLayers", "Layers") as string} />}
                                     tipTitle={translate("GridRoadGenerator.UI.ConcentricLayers", "Layers") as string}
@@ -1795,6 +1883,7 @@ export const LegacyGridPanel = () => {
                                     onDragPreview={(value) => setLivePreview(LiveField.ConcentricLayers, value)}
                                     onDragEnd={clearLivePreview}
                                 />
+                                )}
                                 <SliderControl
                                     label={<RowIcon icon={iconFrequency} text={translate("GridRoadGenerator.UI.ConcentricConnections", "Connections") as string} />}
                                     tipTitle={translate("GridRoadGenerator.UI.ConcentricConnections", "Connections") as string}
@@ -1816,6 +1905,8 @@ export const LegacyGridPanel = () => {
                                 {/* Anneaux circulaires autour de la rotonde (retour utilisateur : "de
                                     acordo com a rotunda e não a estrada exterior") : 0 à ce qui tient
                                     dans la forme, voir ConcentricGenerator.RadialMaxLayers. */}
+                                {layerSpacingToggle}
+                                {layersBySpacing ? layerSpacingSlider(radialLayerSpacing, setRadialLayerSpacing) : (
                                 <SliderControl
                                     label={<RowIcon icon={iconRows} text={translate("GridRoadGenerator.UI.ConcentricLayers", "Layers") as string} />}
                                     tipTitle={translate("GridRoadGenerator.UI.ConcentricLayers", "Layers") as string}
@@ -1828,6 +1919,7 @@ export const LegacyGridPanel = () => {
                                     onDragPreview={(value) => setLivePreview(LiveField.RadialLayers, value)}
                                     onDragEnd={clearLivePreview}
                                 />
+                                )}
                                 <SliderControl
                                     label={<RowIcon icon={iconFrequency} text={translate("GridRoadGenerator.UI.RadialAvenues", "Avenues") as string} />}
                                     tipTitle={translate("GridRoadGenerator.UI.RadialAvenues", "Avenues") as string}
@@ -1895,6 +1987,38 @@ export const LegacyGridPanel = () => {
                                 onDragPreview={(value) => setLivePreview(LiveField.Angle, value)}
                                 onDragEnd={clearLivePreview}
                             />
+                        )}
+                        {/* Grelha : courbure des rues (arc ou S), option de la première version. */}
+                        {!loopMode && !gridVariant && (
+                            <>
+                                <SliderControl
+                                    label={<RowIcon icon="Media/Tools/Net Tool/SimpleCurve.svg" text={translate("GridRoadGenerator.UI.GridCurvature", "Curvature") as string} />}
+                                    tipTitle={translate("GridRoadGenerator.UI.GridCurvature", "Curvature") as string}
+                                    tip={tip("GridCurvature")}
+                                    value={gridCurvature}
+                                    min={0}
+                                    max={100}
+                                    unit="%"
+                                    onChange={setGridCurvature}
+                                    onDragPreview={(value) => setLivePreview(LiveField.GridCurvature, value)}
+                                    onDragEnd={clearLivePreview}
+                                />
+                                {gridCurvature > 0 && (
+                                    <div className={styles.dropdownRow}>
+                                        <Tip title={translate("GridRoadGenerator.UI.CurveStyle", "Curve shape")} description={tip("CurveStyle")}><span><RowIcon icon="Media/Tools/Net Tool/ComplexCurve.svg" text={translate("GridRoadGenerator.UI.CurveStyle", "Curve shape") as string} /></span></Tip>
+                                        <div className={styles.dropdownControl}>
+                                            <VC.DropdownField
+                                                items={[
+                                                    { value: 0, displayName: loc("GridRoadGenerator.UI.CurveStyleArc", "Arc") },
+                                                    { value: 1, displayName: loc("GridRoadGenerator.UI.CurveStyleS", "S-curve") },
+                                                ]}
+                                                value={gridCurveStyle}
+                                                onChange={(value: number) => setGridCurveStyle(value)}
+                                            />
+                                        </div>
+                                    </div>
+                                )}
+                            </>
                         )}
                         {/* Terreno : Relevo exclu (routes toujours sur le terrain, orientation imposée). */}
                         {!contourMode && <SubGroup>{translate("GridRoadGenerator.UI.GroupTerrain", "Terrain")}</SubGroup>}

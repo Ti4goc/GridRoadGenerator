@@ -63,7 +63,7 @@ namespace GridRoadGenerator.Tests
             return ((d1 > 1e-2f && d2 < -1e-2f) || (d1 < -1e-2f && d2 > 1e-2f)) && ((d3 > 1e-2f && d4 < -1e-2f) || (d3 < -1e-2f && d4 > 1e-2f));
         }
 
-        private static void AssertWellFormed(List<RoadSegmentDef> segments, List<float3> perimeter, string label)
+        private static void AssertWellFormed(List<RoadSegmentDef> segments, List<float3> perimeter, string label, bool expectTips = true, float minLength = 34f)
         {
             Assert.True(segments.Count >= 10, $"{label} : {segments.Count} tronçons seulement");
             var curves = segments.Select(s => ConcentricGeneratorTests.GameCurve(s, 24)).ToList();
@@ -74,7 +74,7 @@ namespace GridRoadGenerator.Tests
                 float2[] c = curves[k];
                 float length = 0f;
                 for (int i = 1; i < c.Length; i++) length += math.distance(c[i - 1], c[i]);
-                Assert.True(length >= 34f, $"{label} : tronçon de {length:F0} m en {s.Start.xz}");
+                Assert.True(length >= minLength, $"{label} : tronçon de {length:F0} m en {s.Start.xz}");
                 bool startOn = DistanceToPolygon(s.Start.xz, perimeter) < 0.5f, endOn = DistanceToPolygon(s.End.xz, perimeter) < 0.5f;
                 foreach (float3 q in new[] { s.Start, s.End })
                 {
@@ -122,7 +122,7 @@ namespace GridRoadGenerator.Tests
             // Bouts libres : seulement des entrées (sur le périmètre) ou des bouts d'impasse, eux-mêmes
             // loin du périmètre et des autres rues (place du cercle de retournement).
             var tips = new HashSet<float3>(segments.Where(s => s.IsCulDeSacEnd).Select(s => s.End));
-            Assert.NotEmpty(tips);
+            if (expectTips) Assert.NotEmpty(tips); else Assert.Empty(tips);
             foreach (var pair in nodes.Where(n => n.Value.Count == 1))
             {
                 bool entry = DistanceToPolygon(pair.Key.xz, perimeter) < 0.5f;
@@ -182,6 +182,25 @@ namespace GridRoadGenerator.Tests
             {
                 AssertWellFormed(GridGenerator.GenerateGrid(perimeter, p), perimeter, label);
             }
+        }
+
+        /// <summary>0 % d'impasses (retour utilisateur : "I wish I could turn off cul-de-sacs") : aucune impasse, mêmes garanties.</summary>
+        [Fact]
+        public void NoCulDeSacs_AreWellFormed()
+        {
+            var perimeter = LoadRealPerimeter();
+            foreach (float spacing in new[] { 60f, 80f, 110f })
+            {
+                for (int seed = 10; seed < 16; seed++)
+                {
+                    AssertWellFormed(GridGenerator.GenerateGrid(perimeter, Organic(block: spacing, curviness: 80f, seed: seed, loops: 100f)), perimeter,
+                        $"sem becos {spacing} m graine {seed}", expectTips: false, minLength: 30f);
+                }
+            }
+            var rectangle = Rectangle(900f, 700f);
+            // 30 m : les boucles serrées (100 % de boucles) donnent parfois des tronçons de 33-34 m,
+            // largement au-dessus du minimum du jeu (GridGenerator.MinSegmentLength, 8 m).
+            AssertWellFormed(GridGenerator.GenerateGrid(rectangle, Organic(loops: 100f)), rectangle, "sem becos retângulo", expectTips: false, minLength: 30f);
         }
 
         [Fact]

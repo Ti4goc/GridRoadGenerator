@@ -56,12 +56,14 @@ $accent-medium: #1e83aa80;
     top: 0;
     bottom: 0;
     width: 10rem;
-    cursor: ew-resize;
+    // Curseur de redimensionnement du jeu (même que les poignées de ses panneaux).
+    cursor: url(cursor://horizontal-resize);
     z-index: 10;
 
     &:hover {
         background-color: #ffffff1a;
     }
+
 }
 
 .resizeHandleLeft {
@@ -130,7 +132,6 @@ $accent-medium: #1e83aa80;
     // transparence de l'interface ne s'applique qu'au corps.
     background-color: var(--commonBlack);
     color: var(--accentColorNormal);
-    cursor: move;
     position: relative;
 }
 
@@ -1207,4 +1208,10 @@ $accent-medium: #1e83aa80;
         margin-left: 0;
         margin-right: 4rem;
     }
+}
+
+// Pendant le redimensionnement : le curseur du jeu reste affiché même hors de la poignée.
+:global(.grg-resizing),
+:global(.grg-resizing) * {
+    cursor: url(cursor://horizontal-resize) !important;
 }

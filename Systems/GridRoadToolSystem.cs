@@ -132,8 +132,7 @@ namespace GridRoadGenerator.Systems
         private bool _applyRequested;
         private bool _invalidLogged;
         /// <summary>Empêche le spam du log d'omission de nœuds trop proches (MinNodeDistance) : un avis par sélection.</summary>
-        private bool _omittedNodesLogged;
-        /// <summary>Même principe que _omittedNodesLogged, pour le diagnostic détaillé de FindInteriorExistingEdges.</summary>
+        /// <summary>Journalisé une seule fois, pour le diagnostic détaillé de FindInteriorExistingEdges.</summary>
         private int _lastLoggedCandidateCount = -1;
         /// <summary>Même principe, pour le diagnostic détaillé de SplitSegmentsCrossingInteriorEdges.</summary>
         private int _lastLoggedPreSplitSegmentCount = -1;
@@ -518,6 +517,11 @@ namespace GridRoadGenerator.Systems
             ContourSpacing = 25,
             ContourConnectorSpacing = 26,
             MixedCoreRadius = 27,
+            GridBlockCells = 28,
+            SuperblockZoneCells = 29,
+            ConcentricLayerSpacing = 30,
+            RadialLayerSpacing = 31,
+            GridCurvature = 32,
         }
 
         /// <summary>
@@ -688,6 +692,61 @@ namespace GridRoadGenerator.Systems
             }
         }
 
+        /// <summary>Largeurs des routes choisies, pour la taille des quarteirões en cases de zonage (voir ToGridParameters).</summary>
+        private void UpdateZoneRoadWidths()
+        {
+            float Width(PrefabBase prefab) => prefab != null && EntityManager.TryGetComponent(m_PrefabSystem.GetEntity(prefab), out NetGeometryData geometry)
+                ? geometry.m_DefaultWidth : 0f;
+            _settings.ZoneRoadWidth = Width(GetRoadPrefab());
+            _settings.ZoneSecondaryRoadWidth = Width(GetSecondaryRoadPrefab());
+            // Caminhos pedonais : taille réelle du cercle de retournement (emprise de l'objet du jeu).
+            _settings.CulDeSacCapRadius = TryResolveCulDeSacCapPrefab(_settings.ZoneSecondaryRoadWidth, _settings.CulDeSacCapSize, _settings.CulDeSacCapStyle, out Entity capPrefab)
+                && EntityManager.TryGetComponent(capPrefab, out ObjectGeometryData capGeometry)
+                    ? math.cmax(capGeometry.m_Bounds.max.xz - capGeometry.m_Bounds.min.xz) * 0.5f
+                    : 0f;
+
+            // Anneaux réglés par leur espacement : nombre recalculé quand la sélection ou un réglage change.
+            int concentric = -1, radial = -1;
+            if (_settings.LayersBySpacing && _settings.LoopMode && _settings.ConcentricMode && ActivePositions.Count >= 3)
+            {
+                float spacing = LayerSpacing(_settings.RadialMode ? _settings.RadialLayerSpacing : _settings.ConcentricLayerSpacing);
+                var key = (ActivePositions.Count, Sum(ActivePositions), _settings.RadialMode, spacing, _settings.RadialAvenues, _settings.RadialRoundaboutRadius);
+                if (!key.Equals(_layersFromSpacingKey))
+                {
+                    _layersFromSpacingKey = key;
+                    try
+                    {
+                        List<float3> positions = BuildCurveAwarePerimeterPositions();
+                        _layersFromSpacing = _settings.RadialMode
+                            ? ConcentricGenerator.RadialLayersForSpacing(positions, _settings.RadialAvenues, _settings.RadialRoundaboutRadius, spacing)
+                            : ConcentricGenerator.LayersForSpacing(positions, spacing);
+                    }
+                    catch (Exception e)
+                    {
+                        Mod.Log.Warn($"Anneaux par espacement impossibles à calculer : {e.Message}");
+                        _layersFromSpacing = -1;
+                    }
+                }
+                if (_settings.RadialMode) radial = _layersFromSpacing; else concentric = _layersFromSpacing;
+            }
+            _settings.ConcentricLayersFromSpacing = concentric;
+            _settings.RadialLayersFromSpacing = radial;
+        }
+
+        private object _layersFromSpacingKey;
+        private int _layersFromSpacing = -1;
+
+        internal static float LayerSpacing(float value) => value > 0f
+            ? math.clamp(value, GridRoadGeneratorSettings.LayerSpacingMin, GridRoadGeneratorSettings.LayerSpacingMax)
+            : GridRoadGeneratorSettings.LayerSpacingDefault;
+
+        private static float3 Sum(List<float3> positions)
+        {
+            float3 sum = float3.zero;
+            foreach (float3 p in positions) sum += p;
+            return sum;
+        }
+
         /// <summary>L'outil ne s'active que par son raccourci ou le panneau, jamais via un prefab.</summary>
         public override bool TrySetPrefab(PrefabBase prefab) => false;
 
@@ -785,6 +844,7 @@ namespace GridRoadGenerator.Systems
             // (Temp détruits + régénérés depuis les définitions recréées ci-dessous).
             applyMode = ApplyMode.Clear;
             PumpSketchWorker();
+            UpdateZoneRoadWidths();
 
             try
             {
@@ -1255,7 +1315,6 @@ namespace GridRoadGenerator.Systems
             SummaryLength = 0f;
             SummaryCost = 0;
             _invalidLogged = false;
-            _omittedNodesLogged = false;
             PerimeterDetectionFailed = false;
             // Force une régénération complète à la prochaine sélection valide, même si elle
             // reproduit EXACTEMENT les mêmes positions que la précédente (voir PositionsEqual).
@@ -1881,16 +1940,11 @@ namespace GridRoadGenerator.Systems
                     // Collectrices éparses + laço interne par super-îlot — voir
                     // GridGenerator.GenerateLoopGrid. Pas de rotonde/comptage d'omission ici
                     // (uniquement pertinents pour la grille classique).
-                    segments = GridGenerator.GenerateLoopGrid(perimeterPositions, parameters);
+                    segments = GridGenerator.GenerateAny(perimeterPositions, parameters, loop: true, out roundabout);
                 }
                 else
                 {
-                    segments = GridGenerator.GenerateGrid(perimeterPositions, parameters, out int omittedNodeCount, out roundabout);
-                    if (omittedNodeCount > 0 && !_omittedNodesLogged)
-                    {
-                        _omittedNodesLogged = true;
-                        Mod.Log.Info($"{omittedNodeCount} nœud(s) trop proche(s) (< {GridGenerator.MinNodeDistance} m) fusionné(s) avec un nœud voisin ou omis (culs-de-sac).");
-                    }
+                    segments = GridGenerator.GenerateAny(perimeterPositions, parameters, loop: false, out roundabout);
                 }
             }
             catch (Exception e)

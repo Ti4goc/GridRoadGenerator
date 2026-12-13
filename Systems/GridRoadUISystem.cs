@@ -57,6 +57,16 @@ namespace GridRoadGenerator.Systems
         private ValueBinding<float> _angleOffsetBinding;
         private ValueBinding<bool> _followTerrainBinding;
         private ValueBinding<bool> _alignTerrainBinding;
+        private ValueBinding<bool> _sizeInCellsBinding;
+        private ValueBinding<int> _gridBlockCellsBinding;
+        private ValueBinding<int> _gridCurvatureBinding;
+        private ValueBinding<int> _gridCurveStyleBinding;
+        private ValueBinding<int> _infillPatternBinding;
+        private ValueBinding<int> _superblockZoneCellsBinding;
+        private ValueBinding<bool> _layersBySpacingBinding;
+        private ValueBinding<float> _concentricLayerSpacingBinding;
+        private ValueBinding<float> _radialLayerSpacingBinding;
+        private ValueBinding<int> _layersFromSpacingBinding;
         private ValueBinding<bool> _culDeSacModeBinding;
         private ValueBinding<int> _culDeSacAxisBinding;
         private ValueBinding<float> _culDeSacDepthBinding;
@@ -194,6 +204,21 @@ namespace GridRoadGenerator.Systems
             AddBinding(_angleOffsetBinding = new ValueBinding<float>(BindingGroup, "ANGLE_OFFSET", _settings.AngleOffsetDegrees));
             AddBinding(_followTerrainBinding = new ValueBinding<bool>(BindingGroup, "FOLLOW_TERRAIN", _settings.FollowTerrain));
             AddBinding(_alignTerrainBinding = new ValueBinding<bool>(BindingGroup, "ALIGN_TERRAIN", _settings.AlignToTerrain));
+            AddBinding(_sizeInCellsBinding = new ValueBinding<bool>(BindingGroup, "SIZE_IN_CELLS", _settings.SizeInZoneCells));
+            AddBinding(_gridBlockCellsBinding = new ValueBinding<int>(BindingGroup, "GRID_BLOCK_CELLS", GridBlockCells()));
+            AddBinding(_gridCurvatureBinding = new ValueBinding<int>(BindingGroup, "GRID_CURVATURE", _settings.GridCurvature));
+            AddBinding(_gridCurveStyleBinding = new ValueBinding<int>(BindingGroup, "GRID_CURVE_STYLE", _settings.GridCurveStyle));
+            AddBinding(_infillPatternBinding = new ValueBinding<int>(BindingGroup, "INFILL_PATTERN", _settings.InfillPattern));
+            AddBinding(new TriggerBinding<int>(BindingGroup, "SET_INFILL_PATTERN", value =>
+            {
+                _settings.InfillPattern = math.clamp(value, 0, 3);
+                MarkSettingsDirty();
+            }));
+            AddBinding(_superblockZoneCellsBinding = new ValueBinding<int>(BindingGroup, "SUPERBLOCK_ZONE_CELLS", SuperblockZoneCells()));
+            AddBinding(_layersBySpacingBinding = new ValueBinding<bool>(BindingGroup, "LAYERS_BY_SPACING", _settings.LayersBySpacing));
+            AddBinding(_concentricLayerSpacingBinding = new ValueBinding<float>(BindingGroup, "CONCENTRIC_LAYER_SPACING", LayerSpacingOf(_settings.ConcentricLayerSpacing)));
+            AddBinding(_radialLayerSpacingBinding = new ValueBinding<float>(BindingGroup, "RADIAL_LAYER_SPACING", LayerSpacingOf(_settings.RadialLayerSpacing)));
+            AddBinding(_layersFromSpacingBinding = new ValueBinding<int>(BindingGroup, "LAYERS_FROM_SPACING", -1));
             AddBinding(_culDeSacModeBinding = new ValueBinding<bool>(BindingGroup, "CULDESAC_MODE", _settings.CulDeSacMode));
             AddBinding(_culDeSacAxisBinding = new ValueBinding<int>(BindingGroup, "CULDESAC_AXIS", (int)_settings.CulDeSacAxis));
             // Exposée en pourcentage (50-90) côté UI, comme le slider Options > Mods ;
@@ -376,7 +401,7 @@ namespace GridRoadGenerator.Systems
             }));
             AddBinding(new TriggerBinding<float>(BindingGroup, "SET_SPACING", value =>
             {
-                _settings.SpacingMeters = math.clamp(value, 100f, 300f);
+                _settings.SpacingMeters = math.clamp(value, 40f, 300f); // 40 m : retour utilisateur, 100 m (0.3.1) empêchait de prolonger une grille dense de centre-ville
                 MarkSettingsDirty();
             }));
             // Esquisse pendant un drag de N'IMPORTE QUEL slider (voir SliderControl côté React,
@@ -398,6 +423,46 @@ namespace GridRoadGenerator.Systems
             AddBinding(new TriggerBinding<float>(BindingGroup, "SET_ANGLE_OFFSET", value =>
             {
                 _settings.AngleOffsetDegrees = math.clamp(value, -90f, 90f);
+                MarkSettingsDirty();
+            }));
+            AddBinding(new TriggerBinding<bool>(BindingGroup, "SET_LAYERS_BY_SPACING", value =>
+            {
+                _settings.LayersBySpacing = value;
+                MarkSettingsDirty();
+            }));
+            AddBinding(new TriggerBinding<float>(BindingGroup, "SET_CONCENTRIC_LAYER_SPACING", value =>
+            {
+                _settings.ConcentricLayerSpacing = LayerSpacingOf(value);
+                MarkSettingsDirty();
+            }));
+            AddBinding(new TriggerBinding<float>(BindingGroup, "SET_RADIAL_LAYER_SPACING", value =>
+            {
+                _settings.RadialLayerSpacing = LayerSpacingOf(value);
+                MarkSettingsDirty();
+            }));
+            AddBinding(new TriggerBinding<bool>(BindingGroup, "SET_SIZE_IN_CELLS", value =>
+            {
+                _settings.SizeInZoneCells = value;
+                MarkSettingsDirty();
+            }));
+            AddBinding(new TriggerBinding<int>(BindingGroup, "SET_GRID_CURVATURE", value =>
+            {
+                _settings.GridCurvature = math.clamp(value, 0, 100);
+                MarkSettingsDirty();
+            }));
+            AddBinding(new TriggerBinding<int>(BindingGroup, "SET_GRID_CURVE_STYLE", value =>
+            {
+                _settings.GridCurveStyle = math.clamp(value, 0, 1);
+                MarkSettingsDirty();
+            }));
+            AddBinding(new TriggerBinding<int>(BindingGroup, "SET_GRID_BLOCK_CELLS", value =>
+            {
+                _settings.GridBlockCells = math.clamp(value, GridRoadGeneratorSettings.GridBlockCellsMin, GridRoadGeneratorSettings.GridBlockCellsMax);
+                MarkSettingsDirty();
+            }));
+            AddBinding(new TriggerBinding<int>(BindingGroup, "SET_SUPERBLOCK_ZONE_CELLS", value =>
+            {
+                _settings.SuperblockZoneCells = math.clamp(value, GridRoadGeneratorSettings.SuperblockZoneCellsMin, GridRoadGeneratorSettings.SuperblockZoneCellsMax);
                 MarkSettingsDirty();
             }));
             AddBinding(new TriggerBinding<bool>(BindingGroup, "SET_ALIGN_TERRAIN", value =>
@@ -747,6 +812,13 @@ namespace GridRoadGenerator.Systems
 
         private int SelectionMode() => !_settings.FreeAreaMode ? 0 : _settings.FreeAreaBrush ? 2 : 1;
 
+        private static float LayerSpacingOf(float value) => value > 0f
+            ? math.clamp(value, GridRoadGeneratorSettings.LayerSpacingMin, GridRoadGeneratorSettings.LayerSpacingMax)
+            : GridRoadGeneratorSettings.LayerSpacingDefault;
+
+        private int GridBlockCells() => _settings.GridBlockCells > 0 ? _settings.GridBlockCells : GridRoadGeneratorSettings.GridBlockCellsDefault;
+        private int SuperblockZoneCells() => _settings.SuperblockZoneCells > 0 ? _settings.SuperblockZoneCells : GridRoadGeneratorSettings.SuperblockZoneCellsDefault;
+
         private float BrushSize() => _settings.BrushDiameter > 0f
             ? math.clamp(_settings.BrushDiameter, BrushMask.MinDiameter, BrushMask.MaxDiameter)
             : BrushMask.DefaultDiameter;
@@ -788,6 +860,16 @@ namespace GridRoadGenerator.Systems
             _angleOffsetBinding.Update(_settings.AngleOffsetDegrees);
             _followTerrainBinding.Update(_settings.FollowTerrain);
             _alignTerrainBinding.Update(_settings.AlignToTerrain);
+            _sizeInCellsBinding.Update(_settings.SizeInZoneCells);
+            _gridBlockCellsBinding.Update(GridBlockCells());
+            _gridCurvatureBinding.Update(_settings.GridCurvature);
+            _gridCurveStyleBinding.Update(_settings.GridCurveStyle);
+            _infillPatternBinding.Update(_settings.InfillPattern);
+            _superblockZoneCellsBinding.Update(SuperblockZoneCells());
+            _layersBySpacingBinding.Update(_settings.LayersBySpacing);
+            _concentricLayerSpacingBinding.Update(LayerSpacingOf(_settings.ConcentricLayerSpacing));
+            _radialLayerSpacingBinding.Update(LayerSpacingOf(_settings.RadialLayerSpacing));
+            _layersFromSpacingBinding.Update(_settings.RadialMode ? _settings.RadialLayersFromSpacing : _settings.ConcentricLayersFromSpacing);
             _culDeSacModeBinding.Update(_settings.CulDeSacMode);
             _culDeSacAxisBinding.Update((int)_settings.CulDeSacAxis);
             _culDeSacDepthBinding.Update(GridRoadGeneratorSettings.CulDeSacDepthRealToUi(_settings.CulDeSacDepth));

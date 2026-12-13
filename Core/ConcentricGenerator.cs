@@ -164,6 +164,41 @@ namespace GridRoadGenerator.Core
         /// serré, deux anneaux voisins restent à au moins MinLayerSpacing l'un de l'autre. 0 si
         /// la forme est trop petite pour un seul anneau. Mis en cache avec le champ de distance.
         /// </summary>
+        /// <summary>
+        /// Nombre d'anneaux du Concêntrico pour un espacement voulu (m) entre anneaux (retour utilisateur :
+        /// "an option for a width between each layer"), borné à ce que la forme permet.
+        /// </summary>
+        public static int LayersForSpacing(IReadOnlyList<float3> selectedNodePositions, float spacing)
+        {
+            lock (GridGenerator.Sync)
+            {
+                if (selectedNodePositions == null || selectedNodePositions.Count < 2 || spacing <= 0f
+                    || !TryGetField(selectedNodePositions, out DistanceField field, out List<float2> polygon, out float _))
+                {
+                    return 1;
+                }
+                int max = math.max(1, MaxLayersFor(field, polygon));
+                return math.clamp((int)math.round(field.RingDepth / spacing) - 1, 1, max);
+            }
+        }
+
+        /// <summary>Nombre d'anneaux du Radial pour un espacement voulu (m) entre anneaux, de la rotonde vers l'extérieur.</summary>
+        public static int RadialLayersForSpacing(IReadOnlyList<float3> selectedNodePositions, int avenues, float roundaboutRadius, float spacing)
+        {
+            lock (GridGenerator.Sync)
+            {
+                if (selectedNodePositions == null || selectedNodePositions.Count < 2 || spacing <= 0f
+                    || !TryGetField(selectedNodePositions, out DistanceField field, out List<float2> polygon, out float _)
+                    || !RadialLayout(field, ref avenues, ref roundaboutRadius))
+                {
+                    return 0;
+                }
+                float reach = FarthestReach(polygon, field.DeepestPoint);
+                int max = RadialMaxLayersFor(field, polygon, roundaboutRadius);
+                return math.clamp((int)math.floor((reach - roundaboutRadius) / spacing) - 1, 0, max);
+            }
+        }
+
         public static int MaxLayers(IReadOnlyList<float3> selectedNodePositions)
         {
             lock (GridGenerator.Sync) return MaxLayersUnlocked(selectedNodePositions);

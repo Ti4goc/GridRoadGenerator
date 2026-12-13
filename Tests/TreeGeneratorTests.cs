@@ -219,16 +219,29 @@ namespace GridRoadGenerator.Tests
             var segments = GridGenerator.GenerateGrid(perimeter, p);
             var links = segments.Where(s => s.IsPedestrian).ToList();
             Assert.NotEmpty(links);
-            var tips = segments.Where(s => s.IsCulDeSacEnd).Select(s => s.End).ToList();
-            var nodes = segments.Where(s => !s.IsPedestrian).SelectMany(s => new[] { s.Start, s.End }).ToList();
-            var streets = segments.Where(s => !s.IsPedestrian).Select(s => ConcentricGeneratorTests.GameCurve(s, 16)).ToList();
+            var streetsDefs = segments.Where(s => !s.IsPedestrian).ToList();
+            var tips = streetsDefs.Where(s => s.IsCulDeSacEnd).Select(s => s.End).ToList();
+            var streetNodes = streetsDefs.SelectMany(s => new[] { s.Start, s.End }).ToList();
+            var streets = streetsDefs.Select(s => ConcentricGeneratorTests.GameCurve(s, 16)).ToList();
+            var pathEnds = links.SelectMany(l => new[] { l.Start, l.End }).ToList();
             foreach (RoadSegmentDef link in links)
             {
-                float length = math.distance(link.Start.xz, link.End.xz);
-                Assert.InRange(length, 15f, GridGenerator.PedestrianLinkMaxLength);
-                Assert.Contains(link.Start, tips);
-                bool onPerimeter = link.End.x < 0.5f || link.End.x > 999.5f || link.End.z < 0.5f || link.End.z > 699.5f;
-                Assert.True(onPerimeter || nodes.Contains(link.End), $"{pattern} : liaison vers {link.End.xz}, ni nœud ni périmètre");
+                foreach (float3 end in new[] { link.Start, link.End })
+                {
+                    // Aucun bout libre : chaque bout est un nœud de rue, ou le coude partagé par les deux morceaux.
+                    bool streetNode = streetNodes.Contains(end);
+                    Assert.True(streetNode || pathEnds.Count(e => e.Equals(end)) == 2, $"{pattern} : bout libre en {end.xz}");
+                    // Jamais sur le cercle de retournement.
+                    Assert.DoesNotContain(end, tips);
+                }
+                for (int k = 0; k <= 10; k++)
+                {
+                    float2 q = math.lerp(link.Start.xz, link.End.xz, k / 10f);
+                    foreach (float3 tip in tips)
+                    {
+                        Assert.True(math.distance(q, tip.xz) >= 14f, $"{pattern} : chemin trop près du cercle en {tip.xz}");
+                    }
+                }
                 foreach (float2[] street in streets)
                 {
                     for (int k = 1; k < street.Length; k++)

@@ -407,6 +407,10 @@ namespace GridRoadGenerator.Systems
                 OnTerrain(ref heightData, p), diameter);
         }
 
+        // Nombre d'anneaux du croquis pendant le drag de "Distância entre camadas" (calculé une fois par valeur).
+        private object _liveLayerKey;
+        private int _liveLayers;
+
         /// <summary>
         /// Esquisse légère (lignes seulement, AUCUNE entité créée) de la grille pendant un drag
         /// de N'IMPORTE QUEL slider du panneau — voir GridRoadToolSystem.LivePreviewOverride/
@@ -541,6 +545,33 @@ namespace GridRoadGenerator.Systems
                         break;
                     case GridRoadToolSystem.LivePreviewField.MixedCoreRadius:
                         parameters.MixedCoreRadius = value;
+                        break;
+                    case GridRoadToolSystem.LivePreviewField.GridCurvature:
+                        parameters.GridCurvature = value;
+                        break;
+                    case GridRoadToolSystem.LivePreviewField.GridBlockCells:
+                        parameters.SpacingMeters = settings.GridSpacingForCells((int)math.round(value));
+                        parameters.Mode = SpacingMode.FixedSpacing;
+                        parameters.ExactSpacing = true;
+                        break;
+                    case GridRoadToolSystem.LivePreviewField.SuperblockZoneCells:
+                        parameters.SuperblockZoneMeters = settings.SuperblockZoneForCells((int)math.round(value));
+                        parameters.ExactSpacing = true;
+                        break;
+                    case GridRoadToolSystem.LivePreviewField.ConcentricLayerSpacing:
+                    case GridRoadToolSystem.LivePreviewField.RadialLayerSpacing:
+                        bool radial = preview.Value.Field == GridRoadToolSystem.LivePreviewField.RadialLayerSpacing;
+                        var layerKey = (positions.Count, positions[0], positions[positions.Count / 2], radial, value, parameters.RadialAvenues, parameters.RadialRoundaboutRadius);
+                        if (!layerKey.Equals(_liveLayerKey))
+                        {
+                            _liveLayerKey = layerKey;
+                            float spacing = GridRoadToolSystem.LayerSpacing(value);
+                            _liveLayers = radial
+                                ? ConcentricGenerator.RadialLayersForSpacing(positions, parameters.RadialAvenues, parameters.RadialRoundaboutRadius, spacing)
+                                : ConcentricGenerator.LayersForSpacing(positions, spacing);
+                        }
+                        if (radial) parameters.RadialLayers = _liveLayers;
+                        else parameters.ConcentricLayers = _liveLayers;
                         break;
                 }
             }

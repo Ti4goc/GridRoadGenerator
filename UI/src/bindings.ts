@@ -24,6 +24,23 @@ export const spacing$ = bindValue<number>(mod.id, "SPACING", 60);
 export const angleOffset$ = bindValue<number>(mod.id, "ANGLE_OFFSET", 0);
 export const followTerrain$ = bindValue<boolean>(mod.id, "FOLLOW_TERRAIN", true);
 export const alignTerrain$ = bindValue<boolean>(mod.id, "ALIGN_TERRAIN", false);
+/// Taille des quarteirões en cases de zonage (Grelha à espacement fixe, Super-quarteirão).
+export const sizeInCells$ = bindValue<boolean>(mod.id, "SIZE_IN_CELLS", false);
+export const gridBlockCells$ = bindValue<number>(mod.id, "GRID_BLOCK_CELLS", 4);
+/// Grelha : courbure des rues (0–100 %) et sa forme (0 = arc, 1 = S).
+export const gridCurvature$ = bindValue<number>(mod.id, "GRID_CURVATURE", 0);
+export const gridCurveStyle$ = bindValue<number>(mod.id, "GRID_CURVE_STYLE", 1);
+export const setGridCurvature = (value: number) => trigger(mod.id, "SET_GRID_CURVATURE", Math.round(value));
+export const setGridCurveStyle = (value: number) => trigger(mod.id, "SET_GRID_CURVE_STYLE", value);
+/// Estrutura + enchimento : motif posé dans chaque quarteirão (0 aucun, 1 Grelha, 2 Árvore, 3 Orgânico).
+export const infillPattern$ = bindValue<number>(mod.id, "INFILL_PATTERN", 0);
+export const setInfillPattern = (value: number) => trigger(mod.id, "SET_INFILL_PATTERN", value);
+export const superblockZoneCells$ = bindValue<number>(mod.id, "SUPERBLOCK_ZONE_CELLS", 17);
+/// Concêntrico / Radial : anneaux réglés par leur espacement (m) ; nombre qui en découle (-1 : inconnu).
+export const layersBySpacing$ = bindValue<boolean>(mod.id, "LAYERS_BY_SPACING", false);
+export const concentricLayerSpacing$ = bindValue<number>(mod.id, "CONCENTRIC_LAYER_SPACING", 90);
+export const radialLayerSpacing$ = bindValue<number>(mod.id, "RADIAL_LAYER_SPACING", 90);
+export const layersFromSpacing$ = bindValue<number>(mod.id, "LAYERS_FROM_SPACING", -1);
 export const culDeSacMode$ = bindValue<boolean>(mod.id, "CULDESAC_MODE", false);
 /// Axe des becos sans saída : 0=Colunas, 1=Linhas, 2=Ambos (miroir de GridGenerator.CulDeSacAxis en C#).
 export const culDeSacAxis$ = bindValue<number>(mod.id, "CULDESAC_AXIS", 0);
@@ -167,6 +184,11 @@ export const LiveField = {
     ContourSpacing: 25,
     ContourConnectorSpacing: 26,
     MixedCoreRadius: 27,
+    GridBlockCells: 28,
+    SuperblockZoneCells: 29,
+    ConcentricLayerSpacing: 30,
+    RadialLayerSpacing: 31,
+    GridCurvature: 32,
 } as const;
 /// Croquis léger pendant un drag (voir GridRoadOverlaySystem.DrawLiveSketch) : ne touche
 /// jamais les settings ni ne régénère la vraie grille, juste des lignes dessinées. Un seul
@@ -191,6 +213,12 @@ export const summaryCost$ = bindValue<number>(mod.id, "SUMMARY_COST", 0);
 export const redo = () => trigger(mod.id, "REDO");
 export const setFollowTerrain = (value: boolean) => trigger(mod.id, "SET_FOLLOW_TERRAIN", value);
 export const setAlignTerrain = (value: boolean) => trigger(mod.id, "SET_ALIGN_TERRAIN", value);
+export const setSizeInCells = (value: boolean) => trigger(mod.id, "SET_SIZE_IN_CELLS", value);
+export const setGridBlockCells = (value: number) => trigger(mod.id, "SET_GRID_BLOCK_CELLS", Math.round(value));
+export const setSuperblockZoneCells = (value: number) => trigger(mod.id, "SET_SUPERBLOCK_ZONE_CELLS", Math.round(value));
+export const setLayersBySpacing = (value: boolean) => trigger(mod.id, "SET_LAYERS_BY_SPACING", value);
+export const setConcentricLayerSpacing = (value: number) => trigger(mod.id, "SET_CONCENTRIC_LAYER_SPACING", value);
+export const setRadialLayerSpacing = (value: number) => trigger(mod.id, "SET_RADIAL_LAYER_SPACING", value);
 export const setCulDeSacMode = (value: boolean) => trigger(mod.id, "SET_CULDESAC_MODE", value);
 export const setCulDeSacAxis = (value: number) => trigger(mod.id, "SET_CULDESAC_AXIS", value);
 export const setCulDeSacDepth = (value: number) => trigger(mod.id, "SET_CULDESAC_DEPTH", value);

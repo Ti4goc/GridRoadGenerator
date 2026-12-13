@@ -178,8 +178,10 @@ namespace GridRoadGenerator.Systems
         private WaterSystem m_WaterSystem;
 
         /// <summary>
-        /// Zone libre (retour : "evitar água e edifícios") : retire les tronçons — rues et route de
-        /// périmètre — qui passent dans l'eau ou sur un bâtiment. Même filtre pour l'aperçu et la pose.
+        /// Zone libre (retour : "evitar água e edifícios") : les tronçons — rues et route de périmètre —
+        /// qui passent dans l'eau, sur un bâtiment ou un pylône sont raccourcis, contournés en courbe ou,
+        /// en dernier recours, retirés ; les rues ainsi coupées finissent en impasse (voir
+        /// ObstacleDetour). Même traitement pour l'aperçu et la pose.
         /// </summary>
         public void RemoveObstacleSegments(List<RoadSegmentDef> segments)
         {
@@ -192,39 +194,49 @@ namespace GridRoadGenerator.Systems
             RefreshBuildings();
             WaterSurfaceData<SurfaceWater> water = m_WaterSystem.GetSurfaceData(out JobHandle waterDeps);
             waterDeps.Complete();
-            segments.RemoveAll(segment =>
+            ObstacleDetour.Report report = ObstacleDetour.Resolve(segments, _freeRing, SampleSegment, p => BlockedAt(p, ref water));
+            string text = report.ToString();
+            if (text != _lastObstacleReport && (report.Detoured + report.Shortened + report.Removed + report.CulDeSacs) > 0)
             {
-                // Décision mémorisée par tronçon (le croquis redemande la même chose à chaque frame).
-                (int, int, int, int) key = SegmentKey(segment);
-                if (_obstacleDecisions.TryGetValue(key, out bool known))
-                {
-                    return known;
-                }
-                bool blocked = Blocked(segment, ref water);
-                _obstacleDecisions[key] = blocked;
-                return blocked;
-            });
+                Mod.Log.Info($"Obstacles de la zone libre : {text}.");
+            }
+            _lastObstacleReport = text;
+            LastObstacleReport = report;
         }
 
-        private readonly Dictionary<(int, int, int, int), bool> _obstacleDecisions = new Dictionary<(int, int, int, int), bool>();
+        /// <summary>Dernier bilan des obstacles (contournés, raccourcis, retirés), pour le panneau.</summary>
+        public ObstacleDetour.Report LastObstacleReport { get; private set; }
 
-        private bool Blocked(RoadSegmentDef segment, ref WaterSurfaceData<SurfaceWater> water)
+        private string _lastObstacleReport;
+
+        /// <summary>Décision mémorisée par point (le croquis redemande les mêmes points à chaque frame).</summary>
+        private readonly Dictionary<(int, int), bool> _obstacleDecisions = new Dictionary<(int, int), bool>();
+
+        private bool BlockedAt(float3 p, ref WaterSurfaceData<SurfaceWater> water)
         {
+            (int, int) key = ((int)math.round(p.x * 2f), (int)math.round(p.z * 2f));
+            if (_obstacleDecisions.TryGetValue(key, out bool known))
             {
-                Bezier4x3 curve = segment.IsArc
-                    ? NetUtils.FitCurve(segment.Start, segment.StartTangent, segment.EndTangent, segment.End)
-                    : NetUtils.StraightCurve(segment.Start, segment.End);
-                int samples = math.max(2, (int)math.ceil(math.distance(segment.Start.xz, segment.End.xz) / 8f));
-                for (int k = 0; k <= samples; k++)
-                {
-                    float3 p = MathUtils.Position(curve, (float)k / samples);
-                    if (WaterUtils.SampleDepth(ref water, p) > ObstacleWaterDepth || InsideBuilding(p.xz))
-                    {
-                        return true;
-                    }
-                }
-                return false;
+                return known;
             }
+            bool blocked = WaterUtils.SampleDepth(ref water, p) > ObstacleWaterDepth || InsideBuilding(p.xz);
+            _obstacleDecisions[key] = blocked;
+            return blocked;
+        }
+
+        /// <summary>Points du tronçon tous les 8 m environ, sur la vraie courbe du jeu (NetUtils.FitCurve).</summary>
+        private static List<float3> SampleSegment(RoadSegmentDef segment)
+        {
+            Bezier4x3 curve = segment.IsArc
+                ? NetUtils.FitCurve(segment.Start, segment.StartTangent, segment.EndTangent, segment.End)
+                : NetUtils.StraightCurve(segment.Start, segment.End);
+            int samples = math.max(2, (int)math.ceil(math.distance(segment.Start.xz, segment.End.xz) / 8f));
+            var points = new List<float3>(samples + 1);
+            for (int k = 0; k <= samples; k++)
+            {
+                points.Add(MathUtils.Position(curve, (float)k / samples));
+            }
+            return points;
         }
 
         private bool InsideBuilding(float2 p)

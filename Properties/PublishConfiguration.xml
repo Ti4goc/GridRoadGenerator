@@ -16,14 +16,14 @@ Choose an area, pick a pattern, then press **Generate** to fill it with connecte
 - **Draw area** — click points on the terrain, like the district tool; drag any point afterwards to reshape it.
 - **Paint area** — paint the area with a round or square brush from 1 to 1000 m (Shift + mouse to rotate the square), right-click to erase.
 
-With a drawn or painted area, a smooth road is built along its edge. It connects to any existing road crossing the edge, and streets through water or buildings are left out.
+With a drawn or painted area, a smooth road is built along its edge. It connects to any existing road crossing the edge. Streets that meet water, buildings or pylons bend around them or are shortened; a street that has to be cut ends in a cul-de-sac.
 
 ## Nine patterns
-**Grid** — classic grid with columns, rows or fixed spacing, angle, cul-de-sacs with turnaround circles, and an avenue with a roundabout. *Align with the terrain* turns the grid so that half of the streets follow the contour lines.
+**Grid** — classic grid with columns, rows or fixed spacing (down to 40 m), angle, cul-de-sacs with turnaround circles, and an avenue with a roundabout. *Curvature* bends the streets as arcs or as flowing S-curves. *Zone cells* sizes the blocks in zoning cells so zones fill them without gaps. *Align with the terrain* turns the grid so that half of the streets follow the contour lines.
 
 **Tree** — a collector along the area with branches and pairs of cul-de-sacs.
 
-**Organic** — a gently winding avenue with curved streets and cul-de-sacs, like a real suburb (curviness, loops and variation seed).
+**Organic** — a gently winding avenue with curved streets and cul-de-sacs, like a real suburb (curviness, share of cul-de-sacs from 0 to 100 % and variation seed).
 
 **Terrain** — streets that follow the contour lines, nearly level, linked by uphill streets never steeper than 15% (S-shaped on steep slopes). Flat parts get parallel streets.
 
@@ -31,11 +31,14 @@ With a drawn or painted area, a smooth road is built along its edge. It connects
 
 **Loop** — collector roads dividing the area into blocks, each served by an internal loop street.
 
-**Superblock** — Barcelona-style zones separated by pedestrian streets.
+**Superblock** — Barcelona-style zones separated by pedestrian streets; the zone width can be set in zoning cells.
 
-**Concentric** — rings that copy the shape of the perimeter, with radial connections.
+**Concentric** — rings that copy the shape of the perimeter, with radial connections; set the number of rings or the distance between them.
 
 **Radial** — a central roundabout, avenues and rings; the roundabout can use its own road type.
+
+## Combine two patterns
+With **Radial**, **Concentric**, **Superblock** or **Grid**, choose an **Infill**: the first pattern lays out the main roads (Avenue network) and a second one — **Grid**, **Tree** or **Organic** — fills every block between them (Street network). The infill streets join the main roads with real junctions.
 
 ## Networks, upgrades and zoning
 - Separate road types for streets, avenues, cul-de-sacs and the roundabout
@@ -46,7 +49,7 @@ With a drawn or painted area, a smooth road is built along its edge. It connects
 - A line sketch that follows the terrain and updates live while you drag any slider
 - **Summary** above Generate: number of segments, length and estimated cost
 - **Undo / Redo** (Ctrl+Z / Ctrl+Y) for points, brush strokes and settings
-- Resizable panel: drag its left or right edge; two columns when wide, icons only when narrow
+- The panel sits on the left of the screen (on the right with right-to-left languages) and never covers the bottom bar; drag its inner edge to resize it: two columns when wide, icons only when narrow
 - The real preview is validated like any road placement; if placement is blocked, it stays visible so you can see the conflict. Optional automatic removal of colliding pieces in **Options &gt; Mods &gt; Grid Road Generator**.
 
 ## Compatibility
@@ -82,19 +85,26 @@ Node-selection, tooltip and UI architecture patterns adapted from [CS2-NetworkTo
 	<!--Link to the forum post where the mod can be discussed-->
 	<ForumLink Value="https://forum.paradoxplaza.com/forum/threads/grid-road-generator.1935368/" />
 	<!--Version of the mod-->
-	<ModVersion Value="0.4.1" />
+	<ModVersion Value="0.5.0" />
 	<!--Recommended version of the base game to use the mod-->
-	<GameVersion Value="1.6.*" />
+	<GameVersion Value="1.7.*" />
 	<!--Dependency for the mod, can be set multiple times-->
 	<Dependency Id="" />
 	<!--External link, can be set multiple times. supported types are "discord", "github", "youtube", "twitch", "x", "paypal", "patreon", "buymeacoffee", "kofi", "crowdin", "gitlab", "gofundme"-->
 	<ExternalLink Type="github" Url="https://github.com/Ti4goc/GridRoadGenerator" />
 	<!--Change log for new version. Single line or multi line. Supports minimal markdown subset-->
 	<ChangeLog>
-**0.4.1 - Smoother panel, Terrain continuity and right-to-left languages**
+**0.5.0 - Game 1.7, combined patterns, curved grids and zone cells**
 
-- The grid is now computed in the background: releasing a slider or changing the pattern no longer freezes the game; the previous sketch stays on screen until the new one is ready
-- Terrain pattern: streets keep their continuity; dead ends are joined to the street in front of them, and streets running close to each other are no longer cut into short pieces
-- Right-to-left layout: with the Arabic or Persian Localization mod, the panel and the network picker are mirrored to read from right to left
+- Updated for Cities: Skylines II 1.7
+- **Combine two patterns**: with Radial, Concentric, Superblock or Grid, pick an **Infill** (Grid, Tree or Organic) to fill every block between the main roads; main roads use the Avenue network, the infill the Street network, joined by real junctions
+- **Grid curvature**: bend the grid streets as arcs or as S-curves that flow into each other, from 0 to 100 %
+- **Zone cells**: Grid (fixed spacing) and Superblock can be sized in zoning cells (8 m) so the zones fill the blocks without empty strips
+- **Concentric and Radial**: the rings can be set by the distance between them instead of their number
+- **Organic**: new Cul-de-sac slider from 0 to 100 %; at 0 % there are no dead ends at all
+- Grid spacing now goes down to 40 m
+- **Drawn and painted areas**: streets that meet a building, a pylon or water now bend around it or are shortened instead of disappearing; a street that has to be cut ends in a cul-de-sac
+- **Panel**: fixed on the left of the screen (on the right with right-to-left languages), no longer covers the bottom bar, resized from its inner edge with the game's resize cursor
+- All the new sliders update the line preview live while you drag them
 	</ChangeLog>
 </Publish>

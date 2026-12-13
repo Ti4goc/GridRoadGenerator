@@ -75,7 +75,7 @@ namespace GridRoadGenerator.Tests
             {
                 var p = D(); p.Columns = n; p.Rows = n; yield return ($"Grelha ajustar {n}x{n}", false, p);
             }
-            foreach (float s in new[] { 60f, 150f, 300f })
+            foreach (float s in new[] { 40f, 150f, 300f })
             {
                 var p = D(); p.Mode = SpacingMode.FixedSpacing; p.SpacingMeters = s; p.AngleOffsetDegrees = s == 150f ? 33f : 0f;
                 yield return ($"Grelha espaçamento {s}", false, p);
