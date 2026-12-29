@@ -592,6 +592,7 @@ namespace GridRoadGenerator.Systems
         private TerrainSystem m_TerrainSystem;
         private ToolOutputBarrier m_ToolOutputBarrier;
         private RenderingSystem m_RenderingSystem;
+        private bool m_PreviousMarkersVisible;
         /// <summary>
         /// Arbre spatial des arêtes/nœuds de route existants (voir FindInteriorExistingEdges) —
         /// utilisé UNIQUEMENT en lecture directe hors job (JobHandle complété avant accès, voir
@@ -779,6 +780,7 @@ namespace GridRoadGenerator.Systems
                 _confirmAction.shouldBeEnabled = true;
             }
             SelectedViews = _settings.SelectedViews;
+            m_PreviousMarkersVisible = m_RenderingSystem.markersVisible;
             RefreshViews();
         }
 
@@ -811,8 +813,8 @@ namespace GridRoadGenerator.Systems
             // Nettoie l'état de rendu (requireUnderground/requireZones sont des champs
             // ToolBaseSystem propres à cette instance, jamais relus une fois l'outil inactif ;
             // markersVisible vit sur le RenderingSystem partagé du monde, donc explicitement
-            // remis à false ici — même pattern que CS2-NetworkTools BaseToolSystem.OnStopRunning).
-            m_RenderingSystem.markersVisible = false;
+            // remis ici à la valeur d'avant l'outil, que le joueur ou un autre mod a pu activer).
+            m_RenderingSystem.markersVisible = m_PreviousMarkersVisible;
             base.OnStopRunning();
         }
 
